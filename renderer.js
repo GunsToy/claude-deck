@@ -51,12 +51,14 @@ function show(v) {
   if (v.type === 'project') renderProject();
   if (v.type === 'term') { const t = terms.get(v.id); requestAnimationFrame(() => { t.fit.fit(); t.term.focus(); }); }
   renderTabs(); renderSidebar();
+  // only on view change, so title updates don't undo a manual scroll
+  $('tabs').querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
 function renderTabs() {
   let html = `<button class="tab home ${view.type !== 'term' ? 'active' : ''}" data-home title="Home">${ICON.home}</button>`;
   for (const [id, t] of terms) {
-    html += `<div class="tab ${view.type === 'term' && view.id === id ? 'active' : ''} ${t.exited ? 'exited' : ''}" data-term="${id}" title="${esc(t.cwd)}">
+    html += `<div class="tab ${view.type === 'term' && view.id === id ? 'active' : ''} ${t.exited ? 'exited' : ''}" data-term="${id}" title="${esc(t.title)}&#10;${esc(t.cwd)}">
       <span class="dot"></span><span class="t">${esc(t.title)}</span>
       <button class="x" data-close="${id}" aria-label="Close tab">${ICON.x}</button></div>`;
   }
@@ -507,6 +509,8 @@ $('newBtn').onclick = () => { show({ type: 'home' }); $('homeComposer').querySel
 $('addFolder').onclick = addFolder;
 $('refresh').onclick = async () => { await Promise.all([load(), loadUsage()]); toast(`${projects.length} projects found`); };
 $('search').oninput = renderSidebar;
+// a plain mouse wheel scrolls the tab bar sideways
+$('tabs').addEventListener('wheel', e => { if (!e.deltaX) $('tabs').scrollLeft += e.deltaY; }, { passive: true });
 document.addEventListener('keydown', e => {
   if (!e.ctrlKey) return;
   const k = e.key.toLowerCase();

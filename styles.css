@@ -52,22 +52,24 @@ svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width:
 }
 .brand { width: 268px; flex-shrink: 0; display: flex; align-items: center; gap: 10px; padding-left: 16px; font-weight: 600; font-size: 13.5px; letter-spacing: -0.01em; }
 .logo { width: 22px; height: 22px; color: var(--fg); stroke: none; }
-.tabs { display: flex; align-items: center; gap: 4px; min-width: 0; overflow-x: auto; padding: 0 8px; scrollbar-width: none; }
+.tabs { display: flex; align-items: center; gap: 4px; min-width: 0; overflow-x: auto; padding: 0 8px; scroll-padding-left: 48px; scrollbar-width: none; }
 .tabs::-webkit-scrollbar { display: none; }
 .tab {
   -webkit-app-region: no-drag; display: flex; align-items: center; gap: 8px;
   height: 30px; padding: 0 6px 0 12px; border-radius: 10px; color: var(--fg3);
-  max-width: 220px; white-space: nowrap; font-size: 13px; transition: background .15s, color .15s;
+  min-width: 120px; max-width: 220px; white-space: nowrap; font-size: 13px; transition: background .15s, color .15s;
 }
 .tab:hover { background: var(--ghost); color: var(--fg2); }
-.tab.active { background: var(--l2); color: var(--fg); }
-.tab .t { overflow: hidden; text-overflow: ellipsis; }
+.tab.active { background: var(--l2); color: var(--fg); min-width: 160px; }
+.tab .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tab .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 3px rgb(142 227 160 / 12%); flex-shrink: 0; }
 .tab.exited .dot { background: var(--fg4); box-shadow: none; }
-.tab .x { width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; color: var(--fg4); }
+.tab .x { width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; color: var(--fg4); flex-shrink: 0; }
 .tab .x:hover { background: var(--ghost-hover); color: var(--fg); }
 .tab .x svg { width: 12px; height: 12px; }
-.tab.home { padding: 0 10px; }
+.tab.home { padding: 0 10px; min-width: 0; flex-shrink: 0; position: sticky; left: 0; z-index: 1; box-shadow: -8px 0 0 var(--chrome), 4px 0 0 var(--chrome); }
+.tab.home:not(.active) { background: var(--chrome); }
+.tab.home:not(.active):hover { background: var(--l1-hover); }
 
 /* ---------- layout ---------- */
 .shell { flex: 1; display: flex; min-height: 0; }
@@ -124,7 +126,7 @@ aside > .primary-btn { width: 100%; }
 .aside-foot .ghost-btn:disabled { cursor: progress; color: var(--fg3); background: none; }
 
 /* ---------- preview ---------- */
-.preview-btn { margin-left: auto; -webkit-app-region: no-drag; position: relative; }
+.preview-btn { margin-left: auto; flex-shrink: 0; -webkit-app-region: no-drag; position: relative; }
 .preview-btn[aria-pressed="true"] { background: var(--l2); color: var(--fg); }
 .preview-btn.fresh::after { content: ""; position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: #d97757; }
 .preview { width: clamp(320px, 38vw, 720px); flex-shrink: 0; display: flex; flex-direction: column; background: var(--chrome); border-left: 1px solid var(--b1); }

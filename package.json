@@ -1,6 +1,6 @@
 {
   "name": "claude-deck",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Desktop workbench for Claude Code: projects, sessions, terminals and graphify graphs",
   "main": "main.js",
   "scripts": {

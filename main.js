@@ -383,6 +383,7 @@ app.on('web-contents-created', (e, wc) => {
   });
   if (wc.getType() === 'webview') wc.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
 });
+if (IS_WIN) app.setAppUserModelId('local.claude-deck'); // must equal build.appId
 app.whenReady().then(createWindow);
 app.on('before-quit', () => terms.forEach(t => t.kill()));
 app.on('window-all-closed', () => app.quit());

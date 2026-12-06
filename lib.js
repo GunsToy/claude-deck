@@ -89,8 +89,9 @@ function missingRepos(repos, projects) {
   return repos.filter(r => !remotes.has(r.nameWithOwner.toLowerCase()) && !names.has(r.name.toLowerCase()));
 }
 
-// Merges three sources: folders Claude Code has run in, git repos / graphify outputs near home, and pinned folders.
-async function listProjects({ home = os.homedir(), claudeDir = path.join(home, '.claude', 'projects'), pins = [], depth = 3 } = {}) {
+// Merges three sources: folders Claude Code has run in, git repos / graphify outputs under `roots`, and pinned folders.
+// `skip` leaves folders out of the scan (other people's GitHub folders); history and pins still count.
+async function listProjects({ home = os.homedir(), claudeDir = path.join(home, '.claude', 'projects'), pins = [], depth = 3, roots = [home], skip = [] } = {}) {
   const map = new Map();
   // Claude's own scratch workspaces live under AppData; they are not user projects
   const hidden = key(path.join(home, 'AppData') + path.sep);
@@ -110,7 +111,9 @@ async function listProjects({ home = os.homedir(), claudeDir = path.join(home, '
     add(cwd, { claudeDir: dir, sessions: files.length, lastActive: files[0].mtime });
   }
 
+  const skipped = skip.map(d => key(path.resolve(d) + path.sep));
   const walk = (dir, lvl) => {
+    if (skipped.some(k => key(path.resolve(dir) + path.sep).startsWith(k))) return;
     let entries;
     try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
     const names = new Set(entries.map(e => e.name));
@@ -119,7 +122,7 @@ async function listProjects({ home = os.homedir(), claudeDir = path.join(home, '
     if (lvl >= depth) return;
     for (const e of entries) if (e.isDirectory() && !e.name.startsWith('.') && !SKIP.has(e.name)) walk(path.join(dir, e.name), lvl + 1);
   };
-  walk(home, 0);
+  for (const r of roots) walk(r, 0);
 
   for (const p of pins) add(p, { pinned: true });
 

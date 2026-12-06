@@ -42,6 +42,16 @@ const addons = require('./addons');
   assert.deepStrictEqual(lib.missingRepos(gh, ps).map(r => r.name), ['New-Thing'], 'matched by remote, then by folder name');
   assert.deepStrictEqual((await lib.sessions(claudeDir)).map(s => s.title), ['hello']);
 
+  // people: a person scans only their GitHub folder, and the main setup skips it
+  const theirs = mk('github', 'sam', 'tool', '.git');
+  fs.writeFileSync(path.join(theirs, 'HEAD'), 'ref: refs/heads/main\n');
+  const none = path.join(home, 'nobody', 'projects');
+  const sam = await lib.listProjects({ home, claudeDir: none, roots: [path.join(home, 'github', 'sam')] });
+  assert.deepStrictEqual(sam.map(p => p.name), ['tool'], 'only their GitHub folder');
+  const main = await lib.listProjects({ home, claudeDir: none, skip: [path.join(home, 'github', 'sam')] });
+  assert.ok(!main.some(p => p.name === 'tool') && main.some(p => p.name === 'repo'), 'main skips their folder');
+  assert.deepStrictEqual((await lib.listProjects({ home, claudeDir: none, roots: [] })).length, 0, 'no folder, no history: nothing');
+
   fs.rmSync(home, { recursive: true, force: true });
 
   // addon sync: computer A pushes to a repo folder, computer B (different home, own secret) pulls

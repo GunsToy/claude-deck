@@ -41,13 +41,49 @@ ipcMain.handle('profile:add', (e, name) => {
   if (!validName(name)) throw new Error('Please use a short name with letters or numbers only, like Sam.');
   fs.mkdirSync(path.join(PROFILES, name), { recursive: true });
   fs.writeFileSync(profileFile(), JSON.stringify({ active: name }));
+  githubFolder();
 });
-const pinsFile = () => path.join(app.getPath('userData'), 'pins.json');
-const readPins = () => { try { return JSON.parse(fs.readFileSync(pinsFile(), 'utf8')); } catch { return []; } };
-const writePins = pins => fs.writeFileSync(pinsFile(), JSON.stringify(pins, null, 2));
 const isDir = p => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
-const ignoredFile = () => path.join(app.getPath('userData'), 'github-ignored.json');
-const readIgnored = () => { try { return JSON.parse(fs.readFileSync(ignoredFile(), 'utf8')); } catch { return []; } };
+const readJson = (f, fallback) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return fallback; } };
+// Each person's own pins, ignored GitHub repos, GitHub folder and GitHub account, keyed by profile name ('' is the main setup).
+// People see only their own projects: their Claude history, their pins, and the repos in their GitHub folder.
+const peopleFile = () => path.join(app.getPath('userData'), 'people.json');
+// before people.json, pins and ignored repos were shared by everyone: they stay with the main setup
+const readPeople = () => readJson(peopleFile(), null) || { '': {
+  pins: readJson(path.join(app.getPath('userData'), 'pins.json'), []),
+  ignored: readJson(path.join(app.getPath('userData'), 'github-ignored.json'), []),
+} };
+const writePeople = all => fs.writeFileSync(peopleFile(), JSON.stringify(all, null, 2));
+const person = () => readPeople()[readProfile() || ''] || {};
+const updatePerson = patch => { const all = readPeople(), k = readProfile() || ''; all[k] = { ...all[k], ...patch }; writePeople(all); };
+const readPins = () => person().pins || [];
+const writePins = pins => updatePerson({ pins });
+const readIgnored = () => person().ignored || [];
+// where a person's GitHub repos are cloned and scanned for: the one they picked, else ~/github/<name>; the main setup's is home
+const defaultFolder = name => path.join(os.homedir(), 'github', name);
+const folderOf = (name, all = readPeople()) => all[name]?.githubFolder || (name ? defaultFolder(name) : os.homedir());
+// created on first use, so a new person has somewhere for their clones straight away
+const githubFolder = () => { const dir = folderOf(readProfile() || ''); fs.mkdirSync(dir, { recursive: true }); return dir; };
+const myProjects = () => {
+  const all = readPeople(), me = readProfile() || '', root = githubFolder();
+  const others = ['', ...profileNames()].filter(k => k !== me).map(k => folderOf(k, all)).filter(d => d !== os.homedir());
+  return lib.listProjects({ pins: readPins(), claudeDir: claudeProjects(), roots: [root], skip: others });
+};
+ipcMain.handle('person:get', () => ({ githubFolder: githubFolder(), githubOwner: person().githubOwner || '' }));
+ipcMain.handle('person:folder', async e => {
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { title: 'Pick the folder for this person\'s GitHub projects', properties: ['openDirectory', 'createDirectory'] });
+  const dir = r.canceled ? null : r.filePaths[0];
+  if (!dir) return null;
+  // home would hold everyone's projects, and hide them all from the main setup
+  if (readProfile() && path.resolve(dir) === path.resolve(os.homedir())) throw new Error('Pick a folder inside your home folder, like ~/github/Sam.');
+  updatePerson({ githubFolder: dir });
+  return dir;
+});
+ipcMain.handle('person:owner', (e, owner) => {
+  owner = String(owner || '').trim().replace(/^@/, '');
+  if (owner && !/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(owner)) throw new Error('That isn\'t a GitHub account name.');
+  updatePerson({ githubOwner: owner || undefined });
+});
 // MCP config giving each Claude session a read-only screenshot tool, run by this Electron binary in Node mode,
 // plus a hook that only lets it run when the user's latest message says "look".
 // The script is unpacked from the asar so the child processes can read it as a plain file.
@@ -65,7 +101,7 @@ function screenTool() {
 // packaged builds carry the version build/dist.js gave them; a dev run works it out from git
 ipcMain.handle('version', () => { try { return app.isPackaged ? app.getVersion() : `${version(__dirname)}-dev`; } catch { return app.getVersion(); } });
 
-ipcMain.handle('projects', async () => (await lib.listProjects({ pins: readPins(), claudeDir: claudeProjects() })).map(p => ({
+ipcMain.handle('projects', async () => (await myProjects()).map(p => ({
   ...p, graphUrl: p.hasGraph ? pathToFileURL(path.join(p.path, 'graphify-out', 'graph.html')).href : null,
 })));
 ipcMain.handle('sessions', (e, claudeDir) => path.dirname(claudeDir) === claudeProjects() ? lib.sessions(claudeDir) : []);
@@ -112,8 +148,8 @@ ipcMain.handle('usage', async () => {
 });
 
 // GIT_TERMINAL_PROMPT=0: no terminal to answer a credential prompt, so fail instead of hanging
-const sh = (cmd, args, { cwd, timeout = 0 }, onOut) => new Promise((res, rej) => {
-  const p = execFile(cmd, args, { cwd, timeout, maxBuffer: 64 << 20, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } },
+const sh = (cmd, args, { cwd, timeout = 0, env = {} }, onOut) => new Promise((res, rej) => {
+  const p = execFile(cmd, args, { cwd, timeout, maxBuffer: 64 << 20, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...env } },
     (err, out, errOut) => {
       if (!err) return res(out.trim());
       // git ends with a bare "Aborting"; its error:/fatal: line is the one that explains
@@ -121,6 +157,27 @@ const sh = (cmd, args, { cwd, timeout = 0 }, onOut) => new Promise((res, rej) =>
       rej(new Error((lines.find(l => /^(error|fatal): /.test(l)) || lines.pop()).replace(/^(error|fatal): /, '')));
     });
   if (onOut) { p.stdout.on('data', onOut); p.stderr.on('data', onOut); }
+});
+// A person can sign in to their own GitHub account: their gh login lives in their profile folder (GH_CONFIG_DIR),
+// and git authenticates through it, so their repos, clones and pulls never use the main setup's account.
+const ownGithub = () => !!(readProfile() && person().ownGithub);
+// The GIT_CONFIG_* pair swaps github.com's credential helper for gh's (the empty value clears the usual one).
+const ghEnv = () => (ownGithub() ? {
+  GH_CONFIG_DIR: path.join(configDir(), 'gh'),
+  GIT_CONFIG_COUNT: '2',
+  GIT_CONFIG_KEY_0: 'credential.https://github.com.helper', GIT_CONFIG_VALUE_0: '',
+  GIT_CONFIG_KEY_1: 'credential.https://github.com.helper', GIT_CONFIG_VALUE_1: '!gh auth git-credential',
+} : {});
+const pgh = (args, opts) => sh('gh', args, { ...opts, env: ghEnv() });
+const pgit = (args, opts) => sh('git', args, { ...opts, env: ghEnv() });
+ipcMain.handle('person:github', async () => {
+  if (!ownGithub()) return { own: false };
+  try { return { own: true, login: await pgh(['api', 'user', '--jq', '.login'], { cwd: os.homedir(), timeout: 30000 }) }; }
+  catch { return { own: true, login: null }; }
+});
+ipcMain.handle('person:own', (e, on) => {
+  if (!readProfile()) throw new Error('The main setup always uses the GitHub account gh is signed in to.');
+  updatePerson({ ownGithub: !!on || undefined });
 });
 // Updates come from this repo's public GitHub Releases (published by `npm run release`),
 // as configured by build.publish in package.json
@@ -151,31 +208,33 @@ ipcMain.handle('update:install', async e => {
 // Your GitHub repos (via the signed-in gh CLI) that aren't on this computer yet
 let offered = new Set();
 ipcMain.handle('github:new', async () => {
+  const owner = person().githubOwner;
   let repos;
   try {
-    repos = JSON.parse(await sh('gh', ['repo', 'list', '--no-archived', '--limit', '200', '--json', 'nameWithOwner,name,description'], { cwd: os.homedir(), timeout: 30000 }));
+    repos = JSON.parse(await pgh(['repo', 'list', ...(owner ? [owner] : []), '--no-archived', '--limit', '200', '--json', 'nameWithOwner,name,description'], { cwd: os.homedir(), timeout: 30000 }));
   } catch { return []; } // gh missing or signed out: nothing to offer
   const ignored = new Set(readIgnored());
-  const missing = lib.missingRepos(repos, await lib.listProjects({ pins: readPins() })).filter(r => !ignored.has(r.nameWithOwner));
+  const missing = lib.missingRepos(repos, await myProjects()).filter(r => !ignored.has(r.nameWithOwner));
   offered = new Set(missing.map(r => r.nameWithOwner));
   return missing;
 });
 ipcMain.handle('github:clone', async (e, nameWithOwner) => {
   if (!offered.has(nameWithOwner)) throw new Error(`${nameWithOwner} wasn't offered for cloning.`);
-  const dest = path.join(os.homedir(), nameWithOwner.split('/')[1]);
+  const root = githubFolder();
+  const dest = path.join(root, nameWithOwner.split('/')[1]);
   if (fs.existsSync(dest)) throw new Error(`${dest} already exists.`);
-  await sh('gh', ['repo', 'clone', nameWithOwner, dest], { cwd: os.homedir() });
+  await pgh(['repo', 'clone', nameWithOwner, dest], { cwd: root });
   return dest;
 });
 // Local GitHub clones whose branch is behind its upstream
 let offeredPull = new Set();
 ipcMain.handle('github:behind', async () => {
   const ignored = new Set(readIgnored());
-  const repos = (await lib.listProjects({ pins: readPins() })).filter(p => p.remote && !ignored.has(p.path));
+  const repos = (await myProjects()).filter(p => p.remote && !ignored.has(p.path));
   const behind = (await Promise.all(repos.map(async p => {
     try {
-      await sh('git', ['fetch', '--quiet'], { cwd: p.path, timeout: 30000 });
-      const [ahead, n] = (await sh('git', ['rev-list', '--left-right', '--count', 'HEAD...@{u}'], { cwd: p.path })).trim().split(/\s+/).map(Number);
+      await pgit(['fetch', '--quiet'], { cwd: p.path, timeout: 30000 });
+      const [ahead, n] = (await pgit(['rev-list', '--left-right', '--count', 'HEAD...@{u}'], { cwd: p.path })).trim().split(/\s+/).map(Number);
       return n ? { path: p.path, name: p.name, branch: p.branch, behind: n, ahead } : null;
     } catch { return null; } // no upstream, offline, or no access
   }))).filter(Boolean);
@@ -188,22 +247,22 @@ ipcMain.handle('github:pull', async (e, dir, overwrite = false) => {
     // make GitHub's version win, but keep a way back: unsaved edits go to a stash, local commits to a backup branch
     const opt = { cwd: dir, timeout: 120000 };
     const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14);
-    if (await sh('git', ['status', '--porcelain', '--untracked-files=no'], opt)) await sh('git', ['stash', 'push', '-m', `Inarch overwrite ${stamp}`], opt);
-    await sh('git', ['branch', `inarch-backup-${stamp}`], opt);
-    return sh('git', ['reset', '--hard', '@{u}'], opt);
+    if (await pgit(['status', '--porcelain', '--untracked-files=no'], opt)) await pgit(['stash', 'push', '-m', `Inarch overwrite ${stamp}`], opt);
+    await pgit(['branch', `inarch-backup-${stamp}`], opt);
+    return pgit(['reset', '--hard', '@{u}'], opt);
   }
-  const ahead = Number(await sh('git', ['rev-list', '--count', '@{u}..HEAD'], { cwd: dir }));
-  if (!ahead) return sh('git', ['pull', '--ff-only'], { cwd: dir, timeout: 120000 });
+  const ahead = Number(await pgit(['rev-list', '--count', '@{u}..HEAD'], { cwd: dir }));
+  if (!ahead) return pgit(['pull', '--ff-only'], { cwd: dir, timeout: 120000 });
   // local commits not on GitHub: a fast-forward can't work, so replay them on top
-  try { await sh('git', ['pull', '--rebase', '--autostash'], { cwd: dir, timeout: 120000 }); }
+  try { await pgit(['pull', '--rebase', '--autostash'], { cwd: dir, timeout: 120000 }); }
   catch (err) {
-    await sh('git', ['rebase', '--abort'], { cwd: dir }).catch(() => {});
+    await pgit(['rebase', '--abort'], { cwd: dir }).catch(() => {});
     throw new Error(`Your ${ahead} local commit${ahead > 1 ? 's' : ''} conflict with GitHub. Rebase by hand.`);
   }
 });
 // keys are "owner/name" for new repos and folder paths for ones that are behind
 ipcMain.handle('github:ignore', (e, keys) =>
-  fs.writeFileSync(ignoredFile(), JSON.stringify([...new Set([...readIgnored(), ...keys.filter(k => offered.has(k) || offeredPull.has(k))])], null, 2)));
+  updatePerson({ ignored: [...new Set([...readIgnored(), ...keys.filter(k => offered.has(k) || offeredPull.has(k))])] }));
 
 // Addon sync through a private <you>/claude-deck-sync repo. Only the main install, once one is set, can push.
 const syncDir = () => path.join(app.getPath('userData'), 'addon-sync');
@@ -318,6 +377,8 @@ ipcMain.handle('pty:spawn', (e, { cwd, kind, args = [], cols = 100, rows = 30 })
   let file, argv;
   if (kind === 'shell') {
     [file, argv] = IS_WIN ? ['powershell.exe', ['-NoLogo']] : [process.env.SHELL || '/bin/bash', []];
+  } else if (kind === 'gh-login') {
+    [file, argv] = ['gh', ['auth', 'login', '--hostname', 'github.com', '--git-protocol', 'https', '--web']];
   } else if (kind === 'rea-setup') {
     [file, argv] = IS_WIN ? ['cmd.exe', ['/c', 'npx', 'rea-agents', 'setup']] : ['npx', ['rea-agents', 'setup']];
   } else {
@@ -330,12 +391,13 @@ ipcMain.handle('pty:spawn', (e, { cwd, kind, args = [], cols = 100, rows = 30 })
   const env = { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor' };
   // if Deck was itself launched from a Claude session, these would make every child session think it's nested
   if (readProfile()) env.CLAUDE_CONFIG_DIR = configDir();
+  Object.assign(env, ghEnv()); // gh and git push in their sessions use their own GitHub login
   for (const k of ['CLAUDECODE', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SSE_PORT']) delete env[k];
   const p = pty.spawn(file, argv, { name: 'xterm-256color', cwd, cols, rows, env });
   const id = nextId++;
   const wc = e.sender;
   terms.set(id, p);
-  if (kind !== 'rea-setup') watchCwd(id, cwd, wc);
+  if (kind !== 'rea-setup' && kind !== 'gh-login') watchCwd(id, cwd, wc);
   p.onData(d => { if (!wc.isDestroyed()) wc.send('pty:data', id, d); });
   p.onExit(({ exitCode }) => { terms.delete(id); unwatch(id); if (!wc.isDestroyed()) wc.send('pty:exit', id, exitCode); });
   return id;
@@ -367,12 +429,16 @@ ipcMain.handle('profile:rename', (e, name) => {
   if (!validName(name)) throw new Error('Please use a short name with letters or numbers only, like Sam.');
   if (profileNames().includes(name)) throw new Error('Someone already has that name.');
   fs.renameSync(path.join(PROFILES, old), path.join(PROFILES, name));
+  const all = readPeople(); if (all[old]) { all[name] = all[old]; delete all[old]; writePeople(all); }
+  // their ~/github/<name> follows the new name, unless they picked another folder
+  if (!all[name]?.githubFolder && isDir(defaultFolder(old)) && !fs.existsSync(defaultFolder(name))) fs.renameSync(defaultFolder(old), defaultFolder(name));
   fs.writeFileSync(profileFile(), JSON.stringify({ active: name }));
 });
 ipcMain.handle('profile:remove', async () => {
   const old = readProfile();
   if (!old || !profileNames().includes(old)) throw new Error('The main setup can’t be removed.');
   fs.rmSync(path.join(PROFILES, old), { recursive: true, force: true });
+  const all = readPeople(); delete all[old]; writePeople(all); // their GitHub folder itself stays on disk
   fs.writeFileSync(profileFile(), JSON.stringify({ active: null }));
   await session.fromPartition(`persist:claude-${old}`).clearStorageData().catch(() => {});
 });

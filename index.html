@@ -22,7 +22,7 @@
 
 <div class="shell">
   <aside>
-    <div class="profile" id="profile"><select id="profileSel" aria-label="Who is using Claude?" title="Who is using Claude?"></select><input id="profileNew" placeholder="Type a name, press Enter" hidden spellcheck="false"><button class="icon-btn" id="profileRename" title="Rename this person" hidden><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/></svg></button><button class="icon-btn" id="profileRemove" title="Remove this person" hidden><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg></button><button class="icon-btn" id="profileAdd" title="Add a person"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></div>
+    <div class="profile" id="profile"><select id="profileSel" aria-label="Who is using Claude?" title="Who is using Claude?"></select><input id="profileNew" placeholder="Type a name, press Enter" hidden spellcheck="false"><button class="icon-btn" id="profileRename" title="Rename this person" hidden><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/></svg></button><button class="icon-btn" id="profileRemove" title="Remove this person" hidden><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg></button><button class="icon-btn" id="profileGithub" title="This person's GitHub folder and account"><svg viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3zM3 7V5h6l2 2"/></svg></button><button class="icon-btn" id="profileAdd" title="Add a person"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></div>
     <div class="mode" role="group" aria-label="Mode"><button class="ghost-btn active" id="modeCode" title="Build and fix things on this computer with Claude">Projects</button><button class="ghost-btn" id="modeChat" title="Everyday chat with Claude, like the Claude website">Chat</button></div>
     <button class="primary-btn" id="newBtn">
       <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>New session
@@ -139,6 +139,23 @@
     <span class="grow"></span>
     <button class="ghost-btn" id="ghLater">Not now</button>
     <button class="primary-btn" id="ghClone">Pull selected</button>
+  </div>
+</dialog>
+
+<dialog class="modal" id="personDialog" aria-labelledby="personTitle">
+  <h2 id="personTitle">GitHub</h2>
+  <p class="dim">Each person sees only their own projects: the ones they ran Claude in, the ones they pinned, and the repos in their GitHub folder. New repos from their GitHub account are cloned there. Inarch makes <code>~/github/&lt;name&gt;</code> for each person unless you choose another folder.</p>
+  <div class="field"><span>GitHub folder</span>
+    <span class="field-row"><code id="personFolder" class="grow"></code><button class="ghost-btn" id="personPick">Choose…</button></span></div>
+  <div class="field" id="personOwnRow"><label class="gh-overwrite"><input type="checkbox" id="personOwn"> <span>Use their own GitHub account instead of the shared one. Their repo list, clones, pulls and <code>git push</code> in their sessions all use it.</span></label>
+    <span class="field-row" id="personLoginRow" hidden><span class="grow" id="personLogin"></span><button class="ghost-btn" id="personSignIn">Sign in…</button></span></div>
+  <label class="field"><span>GitHub account or organization</span>
+    <input id="personOwner" placeholder="Leave empty for the account gh is signed in to" spellcheck="false"></label>
+  <p class="gh-status err" id="personErr" aria-live="polite"></p>
+  <div class="modal-actions">
+    <span class="grow"></span>
+    <button class="ghost-btn" id="personCancel">Cancel</button>
+    <button class="primary-btn" id="personSave">Save</button>
   </div>
 </dialog>
 

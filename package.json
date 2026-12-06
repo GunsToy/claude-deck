@@ -28,6 +28,7 @@
     "electron-builder": "^25.1.8"
   },
   "productName": "Inarch",
+  "desktopName": "inarch.desktop",
   "build": {
     "appId": "local.claude-deck",
     "productName": "Inarch",

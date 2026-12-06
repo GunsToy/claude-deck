@@ -65,6 +65,43 @@ $('profileSel').onchange = e => switchProfile(() => deck.setProfile(e.target.val
 let profileAction = 'add';
 $('profileRename').onclick = () => { profileAction = 'rename'; $('profileNew').value = activeProfile; $('profileAdd').click(); $('profileNew').select(); };
 $('profileRemove').onclick = () => confirm(`Remove ${activeProfile}? Their saved Claude conversations and settings in Projects will be deleted. This can't be undone.`) && switchProfile(() => deck.removeProfile());
+$('profileGithub').onclick = async () => {
+  const { githubFolder, githubOwner } = await deck.person();
+  $('personTitle').textContent = `GitHub for ${activeProfile || 'Me (main)'}`;
+  $('personFolder').textContent = githubFolder || 'None yet';
+  $('personOwner').value = githubOwner;
+  $('personErr').textContent = '';
+  $('personOwnRow').hidden = !activeProfile;
+  await showOwnGithub();
+  $('personDialog').showModal();
+};
+async function showOwnGithub() {
+  const { own, login } = activeProfile ? await deck.personGithub() : { own: false };
+  $('personOwn').checked = own;
+  $('personLoginRow').hidden = !own;
+  $('personLogin').textContent = login ? `Signed in as ${login}` : 'Not signed in yet';
+  $('personSignIn').textContent = login ? 'Switch account…' : 'Sign in…';
+}
+$('personOwn').onchange = async e => {
+  try { await deck.setOwnGithub(e.target.checked); } catch (err) { $('personErr').textContent = errText(err); }
+  await showOwnGithub();
+};
+// gh's browser sign-in runs in a terminal tab; reopen this dialog afterwards to see the account
+$('personSignIn').onclick = async () => {
+  $('personDialog').close();
+  const { githubFolder } = await deck.person();
+  openTerm({ cwd: githubFolder, kind: 'gh-login', title: 'GitHub sign-in' });
+};
+$('personPick').onclick = async () => {
+  try { const dir = await deck.pickGithubFolder(); if (dir) $('personFolder').textContent = dir; $('personErr').textContent = ''; }
+  catch (err) { $('personErr').textContent = errText(err); }
+};
+$('personCancel').onclick = () => $('personDialog').close();
+$('personSave').onclick = async () => {
+  try { await deck.setGithubOwner($('personOwner').value); } catch (err) { return ($('personErr').textContent = errText(err)); }
+  $('personDialog').close();
+  await load(); checkGithub();
+};
 $('profileAdd').onclick = () => { $('profileNew').hidden = false; $('profileSel').hidden = true; $('profileNew').focus(); };
 $('profileNew').onkeydown = e => {
   if (e.key !== 'Escape' && e.key !== 'Enter') return;

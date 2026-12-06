@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, clipboard, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, clipboard, Menu, session } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -23,7 +23,25 @@ if (!IS_WIN) {
     if (m?.[1]) process.env.PATH = m[1];
   } catch { /* keep the inherited PATH */ }
 }
-const CLAUDE_PROJECTS = path.join(os.homedir(), '.claude', 'projects');
+// A profile is a separate Claude Code config folder (CLAUDE_CONFIG_DIR): its own history, settings, CLAUDE.md and login.
+// null is the normal ~/.claude. Sessions already open keep the profile they started with.
+const PROFILES = path.join(os.homedir(), '.claude-profiles');
+const profileFile = () => path.join(app.getPath('userData'), 'profile.json');
+const readProfile = () => { try { return JSON.parse(fs.readFileSync(profileFile(), 'utf8')).active || null; } catch { return null; } };
+const configDir = () => { const n = readProfile(); return n ? path.join(PROFILES, n) : path.join(os.homedir(), '.claude'); };
+const claudeProjects = () => path.join(configDir(), 'projects');
+const profileNames = () => { try { return fs.readdirSync(PROFILES).filter(n => isDir(path.join(PROFILES, n))); } catch { return []; } };
+ipcMain.handle('profiles', () => ({ active: readProfile(), names: profileNames() }));
+ipcMain.handle('profile:set', (e, name) => {
+  if (name && !profileNames().includes(name)) throw new Error('That person was not found.');
+  fs.writeFileSync(profileFile(), JSON.stringify({ active: name || null }));
+});
+ipcMain.handle('profile:add', (e, name) => {
+  name = String(name).trim();
+  if (!validName(name)) throw new Error('Please use a short name with letters or numbers only, like Sam.');
+  fs.mkdirSync(path.join(PROFILES, name), { recursive: true });
+  fs.writeFileSync(profileFile(), JSON.stringify({ active: name }));
+});
 const pinsFile = () => path.join(app.getPath('userData'), 'pins.json');
 const readPins = () => { try { return JSON.parse(fs.readFileSync(pinsFile(), 'utf8')); } catch { return []; } };
 const writePins = pins => fs.writeFileSync(pinsFile(), JSON.stringify(pins, null, 2));
@@ -47,11 +65,11 @@ function screenTool() {
 // packaged builds carry the version build/dist.js gave them; a dev run works it out from git
 ipcMain.handle('version', () => { try { return app.isPackaged ? app.getVersion() : `${version(__dirname)}-dev`; } catch { return app.getVersion(); } });
 
-ipcMain.handle('projects', async () => (await lib.listProjects({ pins: readPins() })).map(p => ({
+ipcMain.handle('projects', async () => (await lib.listProjects({ pins: readPins(), claudeDir: claudeProjects() })).map(p => ({
   ...p, graphUrl: p.hasGraph ? pathToFileURL(path.join(p.path, 'graphify-out', 'graph.html')).href : null,
 })));
-ipcMain.handle('sessions', (e, claudeDir) => path.dirname(claudeDir) === CLAUDE_PROJECTS ? lib.sessions(claudeDir) : []);
-ipcMain.handle('recent', () => lib.recentSessions(CLAUDE_PROJECTS));
+ipcMain.handle('sessions', (e, claudeDir) => path.dirname(claudeDir) === claudeProjects() ? lib.sessions(claudeDir) : []);
+ipcMain.handle('recent', () => lib.recentSessions(claudeProjects()));
 ipcMain.handle('report', (e, dir) => fs.promises.readFile(path.join(dir, 'graphify-out', 'GRAPH_REPORT.md'), 'utf8').catch(() => null));
 ipcMain.handle('open-folder', (e, dir) => isDir(dir) && shell.openPath(dir));
 ipcMain.handle('clip:read', () => clipboard.readText());
@@ -79,7 +97,7 @@ ipcMain.handle('pin:remove', (e, dir) => writePins(readPins().filter(p => p !== 
 // The same numbers Claude Code's /usage shows, read with Claude Code's own login.
 ipcMain.handle('usage', async () => {
   let o;
-  try { o = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude', '.credentials.json'), 'utf8')).claudeAiOauth; } catch { /* not signed in */ }
+  try { o = JSON.parse(fs.readFileSync(path.join(configDir(), '.credentials.json'), 'utf8')).claudeAiOauth; } catch { /* not signed in */ }
   if (!o?.accessToken) return { signedOut: true };
   // refreshing here would rotate Claude Code's refresh token under it, so leave that to Claude Code
   if (o.expiresAt < Date.now()) return { error: 'Login expired. Start a Claude session to renew it.' };
@@ -164,8 +182,16 @@ ipcMain.handle('github:behind', async () => {
   offeredPull = new Set(behind.map(r => r.path));
   return behind;
 });
-ipcMain.handle('github:pull', async (e, dir) => {
+ipcMain.handle('github:pull', async (e, dir, overwrite = false) => {
   if (!offeredPull.has(dir)) throw new Error(`${dir} wasn't offered for pulling.`);
+  if (overwrite) {
+    // make GitHub's version win, but keep a way back: unsaved edits go to a stash, local commits to a backup branch
+    const opt = { cwd: dir, timeout: 120000 };
+    const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14);
+    if (await sh('git', ['status', '--porcelain', '--untracked-files=no'], opt)) await sh('git', ['stash', 'push', '-m', `Inarch overwrite ${stamp}`], opt);
+    await sh('git', ['branch', `inarch-backup-${stamp}`], opt);
+    return sh('git', ['reset', '--hard', '@{u}'], opt);
+  }
   const ahead = Number(await sh('git', ['rev-list', '--count', '@{u}..HEAD'], { cwd: dir }));
   if (!ahead) return sh('git', ['pull', '--ff-only'], { cwd: dir, timeout: 120000 });
   // local commits not on GitHub: a fast-forward can't work, so replay them on top
@@ -303,6 +329,7 @@ ipcMain.handle('pty:spawn', (e, { cwd, kind, args = [], cols = 100, rows = 30 })
   }
   const env = { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor' };
   // if Deck was itself launched from a Claude session, these would make every child session think it's nested
+  if (readProfile()) env.CLAUDE_CONFIG_DIR = configDir();
   for (const k of ['CLAUDECODE', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SSE_PORT']) delete env[k];
   const p = pty.spawn(file, argv, { name: 'xterm-256color', cwd, cols, rows, env });
   const id = nextId++;
@@ -324,7 +351,7 @@ function createWindow() {
     icon: path.join(__dirname, 'build', 'icon.png'),
     titleBarStyle: 'hidden',
     titleBarOverlay: { color: '#0b0b0b', symbolColor: '#9e9e9e', height: 44 },
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true },
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, webviewTag: true },
   });
   win.once('ready-to-show', () => win.show());
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
@@ -332,6 +359,30 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'index.html'));
 }
 
+// The Chat view embeds claude.ai in a <webview>: pin it to claude.ai with no Node access, and send other links to the browser.
+const validName = n => /^[\w-]{1,30}$/.test(n);
+ipcMain.handle('profile:rename', (e, name) => {
+  name = String(name).trim(); const old = readProfile();
+  if (!old) throw new Error('The main setup can’t be renamed.');
+  if (!validName(name)) throw new Error('Please use a short name with letters or numbers only, like Sam.');
+  if (profileNames().includes(name)) throw new Error('Someone already has that name.');
+  fs.renameSync(path.join(PROFILES, old), path.join(PROFILES, name));
+  fs.writeFileSync(profileFile(), JSON.stringify({ active: name }));
+});
+ipcMain.handle('profile:remove', async () => {
+  const old = readProfile();
+  if (!old || !profileNames().includes(old)) throw new Error('The main setup can’t be removed.');
+  fs.rmSync(path.join(PROFILES, old), { recursive: true, force: true });
+  fs.writeFileSync(profileFile(), JSON.stringify({ active: null }));
+  await session.fromPartition(`persist:claude-${old}`).clearStorageData().catch(() => {});
+});
+app.on('web-contents-created', (e, wc) => {
+  wc.on('will-attach-webview', (ev, prefs, params) => {
+    delete prefs.preload; prefs.nodeIntegration = false; prefs.contextIsolation = true;
+    if (!/^https:\/\/claude\.ai\//.test(params.src)) ev.preventDefault();
+  });
+  if (wc.getType() === 'webview') wc.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+});
 app.whenReady().then(createWindow);
 app.on('before-quit', () => terms.forEach(t => t.kill()));
 app.on('window-all-closed', () => app.quit());

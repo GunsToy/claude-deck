@@ -23,6 +23,12 @@ You'll need [Claude Code](https://claude.com/claude-code) installed to start ses
 
 Every Claude session started from Inarch gets a read-only `screenshot` tool (MCP server `inarch-screen`). It captures all monitors and can't click or type. It only works when your latest message contains the word **look** (for example "look at my screen"). In any other message, a hook blocks it. On Linux it uses the desktop's screenshot portal and Python's GObject bindings, which GNOME and KDE desktops ship with. On Windows it uses PowerShell.
 
+## People and Chat
+
+The dropdown at the top of the sidebar picks who is using Claude. **Me (main)** is your normal `~/.claude` setup. **+** adds a person, and the pencil and bin rename or remove them. Each person is a separate Claude Code config folder in `~/.claude-profiles/<name>` with their own history, settings, `CLAUDE.md`, plugins and login, all on the same Claude account. Sessions already open keep the person they started with. Removing someone deletes their folder.
+
+The **Chat | Projects** switch picks between the claude.ai chat app (embedded, with a separate sign-in for each person) and Claude Code. Google sign-in is often refused inside embedded apps, so use the emailed sign-in link. Renaming a person signs them out of Chat.
+
 ## Usage and updates
 
 The bars at the bottom of the sidebar show your Claude plan usage: the 5-hour session window and the week, with when each resets. They use Claude Code's login; when you are signed out, a **Log in to Claude** button takes their place and opens a session that runs `/login`. They refresh every 5 minutes and when you click **Refresh**.
@@ -32,6 +38,8 @@ The bars at the bottom of the sidebar show your Claude plan usage: the 5-hour se
 ## New and changed projects on GitHub
 
 When Inarch opens, it asks the GitHub CLI (`gh`, signed in with `gh auth login`) for your repositories and fetches every local GitHub repo. If a repository isn't on this computer yet, it offers to clone it into your home folder; if a local copy is behind GitHub, it offers to pull it (fast-forward only, so local changes are never overwritten). **Don't ask again** stops it offering those ones. Without `gh` it skips the new-repository check.
+
+If pulling fails, or you want a project to match GitHub exactly, tick **Overwrite my local files with GitHub's version** and confirm. Uncommitted edits are saved in a git stash named `Inarch overwrite …` and local commits on a branch named `inarch-backup-…`; files git doesn't track are left alone.
 
 ## Addons
 

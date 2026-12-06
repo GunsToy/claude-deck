@@ -40,6 +40,39 @@ async function load() {
   if (view.type === 'project' && !projectOf(view.path)) show({ type: 'home' });
 }
 
+// ---------- profiles ----------
+let activeProfile = null;
+// a <webview>'s partition can't change once loaded, so each profile gets its own element (and its own claude.ai sign-in)
+function openChat() {
+  const part = `persist:claude-${activeProfile || 'default'}`;
+  if ($('chat').firstChild?.getAttribute('partition') === part) return;
+  $('chat').innerHTML = `<webview src="https://claude.ai/" partition="${esc(part)}"></webview>`;
+}
+$('modeChat').onclick = () => show({ type: 'chat' });
+$('modeCode').onclick = () => show({ type: 'home' });
+async function loadProfiles() {
+  const { active, names } = await deck.profiles();
+  activeProfile = active;
+  $('profileRename').hidden = $('profileRemove').hidden = !active;
+  if (view.type === 'chat') openChat();
+  $('profileSel').innerHTML = ['', ...names].map(n => `<option value="${esc(n)}"${n === (active || '') ? ' selected' : ''}>${n ? esc(n) : 'Me (main)'}</option>`).join('');
+}
+async function switchProfile(fn) {
+  try { await fn(); } catch (err) { return toast(errText(err)); }
+  await loadProfiles(); load(); loadUsage();
+}
+$('profileSel').onchange = e => switchProfile(() => deck.setProfile(e.target.value));
+let profileAction = 'add';
+$('profileRename').onclick = () => { profileAction = 'rename'; $('profileNew').value = activeProfile; $('profileAdd').click(); $('profileNew').select(); };
+$('profileRemove').onclick = () => confirm(`Remove ${activeProfile}? Their saved Claude conversations and settings in Projects will be deleted. This can't be undone.`) && switchProfile(() => deck.removeProfile());
+$('profileAdd').onclick = () => { $('profileNew').hidden = false; $('profileSel').hidden = true; $('profileNew').focus(); };
+$('profileNew').onkeydown = e => {
+  if (e.key !== 'Escape' && e.key !== 'Enter') return;
+  const name = e.target.value; e.target.value = ''; e.target.hidden = true; $('profileSel').hidden = false;
+  const act = profileAction; profileAction = 'add';
+  if (e.key === 'Enter') switchProfile(() => act === 'rename' ? deck.renameProfile(name) : deck.addProfile(name));
+};
+
 // ---------- views ----------
 function show(v) {
   closeFind();
@@ -47,6 +80,9 @@ function show(v) {
   $('home').hidden = v.type !== 'home';
   $('project').hidden = v.type !== 'project';
   $('terms').hidden = v.type !== 'term';
+  $('chat').hidden = v.type !== 'chat';
+  $('modeCode').classList.toggle('active', v.type !== 'chat'); $('modeChat').classList.toggle('active', v.type === 'chat');
+  if (v.type === 'chat') openChat();
   for (const [id, t] of terms) t.el.hidden = !(v.type === 'term' && v.id === id);
   if (v.type === 'project') renderProject();
   if (v.type === 'term') { const t = terms.get(v.id); requestAnimationFrame(() => { t.fit.fit(); t.term.focus(); }); }
@@ -56,7 +92,7 @@ function show(v) {
 }
 
 function renderTabs() {
-  let html = `<button class="tab home ${view.type !== 'term' ? 'active' : ''}" data-home title="Home">${ICON.home}</button>`;
+  let html = `<button class="tab home ${view.type !== 'term' && view.type !== 'chat' ? 'active' : ''}" data-home title="Home">${ICON.home}</button>`;
   for (const [id, t] of terms) {
     html += `<div class="tab ${view.type === 'term' && view.id === id ? 'active' : ''} ${t.exited ? 'exited' : ''}" data-term="${id}" title="${esc(t.title)}&#10;${esc(t.cwd)}">
       <span class="dot"></span><span class="t">${esc(t.title)}</span>
@@ -426,6 +462,8 @@ async function checkGithub() {
     (behind.length ? `<h3>Behind GitHub</h3>${behind.map(r => ghRow('pull', r.path, r.name,
       `${r.behind} new commit${r.behind > 1 ? 's' : ''} on ${r.branch || 'the current branch'}` +
       (r.ahead ? `, ${r.ahead} local commit${r.ahead > 1 ? 's' : ''} will be rebased on top (push them after)` : ''))).join('')}` : '');
+  $('ghOverwrite').checked = false;
+  $('ghOverwriteRow').hidden = !behind.length;
   $('ghDialog').showModal();
 }
 const ghBoxes = () => [...$('ghList').querySelectorAll('input')];
@@ -434,13 +472,15 @@ $('ghIgnore').onclick = async () => { await deck.githubIgnore(ghBoxes().map(b =>
 $('ghClone').onclick = async () => {
   const picked = ghBoxes().filter(b => b.checked && !b.disabled);
   if (!picked.length) return $('ghDialog').close();
+  const overwrite = $('ghOverwrite').checked && picked.some(b => b.dataset.kind === 'pull');
+  if (overwrite && !confirm('Overwrite local files with GitHub\'s version?\n\nChanges you haven\'t committed and commits you haven\'t pushed will be replaced. A backup of them is kept inside each project, but this is hard to undo.')) return;
   const buttons = $('ghDialog').querySelectorAll('button');
   buttons.forEach(b => (b.disabled = true));
   let failed = 0;
   for (const box of picked) {
     const status = box.closest('.gh-row').querySelector('.gh-status');
     status.className = 'gh-status'; status.textContent = 'Pulling…';
-    try { await (box.dataset.kind === 'pull' ? deck.githubPull : deck.githubClone)(box.value); status.textContent = 'Done'; box.disabled = true; }
+    try { await (box.dataset.kind === 'pull' ? deck.githubPull(box.value, overwrite) : deck.githubClone(box.value)); status.textContent = 'Done'; box.disabled = true; }
     catch (err) { failed++; status.className = 'gh-status err'; status.textContent = errText(err); }
   }
   buttons.forEach(b => (b.disabled = false));
@@ -528,5 +568,5 @@ document.addEventListener('keydown', e => {
 
 load().then(() => { show({ type: 'home' }); checkGithub(); });
 if (cachedUsage()) renderUsage(cachedUsage());
-loadUsage();
+loadUsage(); loadProfiles();
 deck.version().then(v => ($('version').textContent = v));

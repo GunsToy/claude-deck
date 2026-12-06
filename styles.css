@@ -314,3 +314,15 @@ h1 { margin: 0; font-weight: 500; letter-spacing: -0.025em; }
   .row .where { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+.profile { display: flex; gap: 6px; }
+.profile select, .profile input { flex: 1; min-width: 0; height: 32px; background: var(--ghost); color: var(--fg); border: 1px solid var(--b2); border-radius: 8px; padding: 0 8px; font: inherit; }
+#chat webview { width: 100%; height: 100%; display: flex; }
+.mode { display: flex; gap: 4px; }
+.mode .ghost-btn { flex: 1; height: 32px; }
+.mode .ghost-btn.active { background: var(--ghost); color: var(--fg); border-color: var(--b3); }
+.profile select { color-scheme: dark; cursor: pointer; }
+.profile option { background: var(--l1); color: var(--fg); }
+.profile select:focus-visible, .profile input:focus-visible { outline: 2px solid var(--b3); outline-offset: 1px; }
+.gh-overwrite { display: flex; gap: 8px; align-items: flex-start; margin-top: 12px; font-size: 12.5px; color: var(--fg2, var(--fg)); cursor: pointer; }
+.gh-overwrite input { margin-top: 2px; accent-color: #d97757; }

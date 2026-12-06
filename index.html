@@ -22,6 +22,8 @@
 
 <div class="shell">
   <aside>
+    <div class="profile" id="profile"><select id="profileSel" aria-label="Who is using Claude?" title="Who is using Claude?"></select><input id="profileNew" placeholder="Type a name, press Enter" hidden spellcheck="false"><button class="icon-btn" id="profileRename" title="Rename this person" hidden><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/></svg></button><button class="icon-btn" id="profileRemove" title="Remove this person" hidden><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg></button><button class="icon-btn" id="profileAdd" title="Add a person"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></div>
+    <div class="mode" role="group" aria-label="Mode"><button class="ghost-btn active" id="modeCode" title="Build and fix things on this computer with Claude">Projects</button><button class="ghost-btn" id="modeChat" title="Everyday chat with Claude, like the Claude website">Chat</button></div>
     <button class="primary-btn" id="newBtn">
       <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>New session
     </button>
@@ -105,6 +107,7 @@
       </div>
     </section>
 
+    <section class="view" id="chat" hidden></section>
     <section class="view terms" id="terms" hidden>
       <form class="find" id="find" role="search" hidden>
         <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>
@@ -130,6 +133,7 @@
   <h2 id="ghTitle">Updates from GitHub</h2>
   <p class="dim">GitHub has projects or changes this computer doesn't. Pick what to pull down.</p>
   <div class="gh-list" id="ghList"></div>
+  <label class="gh-overwrite" id="ghOverwriteRow" hidden><input type="checkbox" id="ghOverwrite"> <span>Overwrite my local files with GitHub's version. Use this if pulling fails or you want this computer to match GitHub exactly.</span></label>
   <div class="modal-actions">
     <button class="ghost-btn" id="ghIgnore" title="Stop asking about these repositories">Don't ask again</button>
     <span class="grow"></span>

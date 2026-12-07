@@ -408,6 +408,8 @@ const md = new marked.Marked({ renderer: {
 async function openConvo({ cwd, prompt = '', resume, cont, title, replace }) {
   if (!cwd) return toast('Pick a project first.');
   let id;
+  // sessions start in the mode set under Settings > Permissions (Claude Code reads it from settings itself)
+  const mode = await deck.permsGet().then(p => p.mode, () => 'default');
   try { id = await deck.chatStart({ cwd, prompt, resume, cont }); } catch (err) { return toast(errText(err)); }
   const el = document.createElement('div');
   el.className = 'term convo';
@@ -415,6 +417,15 @@ async function openConvo({ cwd, prompt = '', resume, cont, title, replace }) {
   const t = { type: 'convo', el, cwd, exited: false, sessionId: resume || null, status: prompt ? 'working' : '', cards: new Map(),
     title: title || (prompt ? prompt.slice(0, 40) : nameOf(cwd)) };
   el.append(t.head = sessionHead(t));
+  // fewer Allow cards: the choice applies at once and to new conversations
+  t.head.querySelector('.grow').insertAdjacentHTML('afterend', `<select class="sess-mode" aria-label="When Claude asks first" title="When Claude asks before acting">
+    <option value="default">Ask first</option><option value="acceptEdits">Allow file edits</option><option value="auto">Auto: Claude checks each action</option></select>`);
+  const pick = t.head.querySelector('.sess-mode');
+  showMode(pick, mode);
+  pick.onchange = async () => {
+    try { await deck.chatMode(id, pick.value); }
+    catch (err) { toast(errText(err)); pick.value = mode; }
+  };
   el.insertAdjacentHTML('beforeend', `<div class="chat-scroll"><div class="chat-log" role="log" aria-label="Conversation"><div class="chat-history"></div><div class="chat-live"></div></div></div>
     <form class="composer slim chat-composer">
       <textarea rows="1" placeholder="Reply to Claude…" aria-label="Reply to Claude" spellcheck="true"></textarea>
@@ -930,6 +941,76 @@ $('addonNewAdd').onclick = async () => {
   } catch (err) { toast(errText(err)); }
   finally { buttons.forEach(b => (b.disabled = false)); }
 };
+// ---------- permissions ----------
+const PERM_LISTS = { allow: ['Always allowed', 'Claude does these without asking'], ask: ['Always ask', 'Claude asks every time, even in Auto'], deny: ['Never allowed', 'Claude is blocked from these'] };
+let perms;
+// ready-made rules: ticking one puts its rules in that list, unticking takes them out
+const PRESETS = [
+  ['allow', 'Look at git: status, diff, log, branch', ['Bash(git status:*)', 'Bash(git diff:*)', 'Bash(git log:*)', 'Bash(git branch:*)']],
+  ['allow', 'List and search files: ls, find, grep', ['Bash(ls:*)', 'Bash(find:*)', 'Bash(grep:*)', 'Bash(rg:*)']],
+  ['allow', 'Run tests, builds and linters (npm)', ['Bash(npm test:*)', 'Bash(npm run test:*)', 'Bash(npm run build:*)', 'Bash(npm run lint:*)']],
+  ['allow', 'Edit files', ['Edit']],
+  ['allow', 'Search the web', ['WebSearch']],
+  ['allow', 'Read GitHub pages', ['WebFetch(domain:github.com)', 'WebFetch(domain:raw.githubusercontent.com)']],
+  ['ask', 'Commit and push to git', ['Bash(git commit:*)', 'Bash(git push:*)']],
+  ['ask', 'Install packages', ['Bash(npm install:*)', 'Bash(pip install:*)']],
+  ['ask', 'Publish or merge on GitHub', ['Bash(gh pr merge:*)', 'Bash(gh release:*)', 'Bash(npm publish:*)']],
+  ['deny', 'Read secrets: .env files and SSH keys', ['Read(**/.env)', 'Read(**/.env.*)', 'Read(~/.ssh/**)']],
+  ['deny', 'Delete folders with rm -rf', ['Bash(rm -rf:*)']],
+  ['deny', 'Run commands as admin (sudo)', ['Bash(sudo:*)']],
+  ['deny', 'Force-push in git', ['Bash(git push --force:*)', 'Bash(git push -f:*)']],
+];
+// a mode set outside Inarch (plan, bypassPermissions) still shows, under its own name
+const showMode = (sel, mode) => { if (![...sel.options].some(o => o.value === mode)) sel.add(new Option(mode, mode)); sel.value = mode; };
+const permRow = r => `<li><code>${esc(r)}</code><button class="icon-btn" data-perm-del aria-label="Remove ${esc(r)}">×</button></li>`;
+function renderPerms() {
+  $('permsPresets').innerHTML = '<h3>Common rules</h3>' + Object.entries(PERM_LISTS).map(([k, [title]]) => `<fieldset><legend>${title}</legend>` +
+    PRESETS.map((p, i) => [p, i]).filter(([p]) => p[0] === k).map(([[, label, rules], i]) =>
+      `<label class="perm-preset" title="${esc(rules.join('\n'))}"><input type="checkbox" data-preset="${i}" ${rules.every(r => perms[k].includes(r)) ? 'checked' : ''}> ${esc(label)}</label>`).join('') + '</fieldset>').join('');
+  $('permsLists').innerHTML = Object.entries(PERM_LISTS).map(([k, [title, hint]]) => `<section class="perm-list" data-list="${k}">
+    <h3>${title} <small class="dim">${hint}</small></h3><ul>${perms[k].map(permRow).join('') || '<li class="dim">None</li>'}</ul>
+    <form class="perm-add"><input placeholder="Add a rule, e.g. Bash(git status)" aria-label="Add a rule to ${title}"><button class="ghost-btn">Add</button></form></section>`).join('');
+}
+$('permsBtn').onclick = async () => {
+  try { perms = await deck.permsGet(); } catch (err) { return toast(errText(err)); }
+  $('settingsDialog').close();
+  showMode($('permsMode'), perms.mode);
+  $('permsFile').textContent = perms.file;
+  renderPerms();
+  $('permsDialog').showModal();
+};
+$('permsLists').addEventListener('submit', e => {
+  e.preventDefault();
+  const input = e.target.querySelector('input'), rule = input.value.trim(), k = e.target.closest('[data-list]').dataset.list;
+  if (!rule) return;
+  for (const l of Object.keys(PERM_LISTS)) perms[l] = perms[l].filter(r => r !== rule); // a rule lives in one list
+  perms[k].push(rule);
+  renderPerms();
+  $('permsLists').querySelector(`[data-list="${k}"] input`).focus();
+});
+$('permsPresets').addEventListener('change', e => {
+  const [k, , rules] = PRESETS[e.target.dataset.preset] || [];
+  if (!k) return;
+  for (const l of Object.keys(PERM_LISTS)) perms[l] = perms[l].filter(r => !rules.includes(r)); // a rule lives in one list
+  if (e.target.checked) perms[k].push(...rules);
+  renderPerms();
+});
+$('permsLists').addEventListener('click', e => {
+  const b = e.target.closest('[data-perm-del]');
+  if (!b) return;
+  const k = b.closest('[data-list]').dataset.list, rule = b.closest('li').querySelector('code').textContent;
+  perms[k] = perms[k].filter(r => r !== rule);
+  renderPerms();
+});
+$('permsCancel').onclick = () => $('permsDialog').close();
+$('permsSave').onclick = async () => {
+  try {
+    await deck.permsSet({ mode: $('permsMode').value, allow: perms.allow, ask: perms.ask, deny: perms.deny });
+    $('permsDialog').close();
+    toast('Permissions saved. New sessions use them; open ones keep their own.');
+  } catch (err) { toast(errText(err)); }
+};
+
 // one startup dialog at a time: the addon one waits for the GitHub one
 const afterClose = d => (d.open ? new Promise(r => d.addEventListener('close', r, { once: true })) : null);
 

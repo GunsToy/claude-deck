@@ -184,11 +184,22 @@
   <div class="setting"><span class="grow"><b>Addons</b><small>Sync plugins, skills, MCP servers and hooks between computers.</small></span>
     <button class="ghost-btn" id="addonBtn" title="Sync plugins, skills, MCP servers and hooks between installs"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5.3M20 4v4h-4M20 12a8 8 0 0 1-14 5.3M4 20v-4h4"/></svg><span>Sync…</span></button>
     <button class="ghost-btn" id="addonListBtn" title="Plugins, skills, MCP servers and hooks on this computer">Installed…</button></div>
+  <div class="setting"><span class="grow"><b>Permissions</b><small>What Claude may do without asking, for this person.</small></span>
+    <button class="ghost-btn" id="permsBtn">Edit…</button></div>
   <div class="setting"><span class="grow"><b>Updates</b><small>You have version <span id="settingsVersion"></span>.</small></span>
     <button class="ghost-btn" id="updateBtn" title="Check for updates"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span>Check for updates</span></button></div>
   <div class="modal-actions"><span class="grow"></span><button class="primary-btn" id="settingsClose">Done</button></div>
 </dialog>
 
+<dialog class="modal perms" id="permsDialog" aria-labelledby="permsTitle">
+  <h2 id="permsTitle">Permissions</h2>
+  <label class="setting"><span class="grow"><b>When Claude asks first</b><small>Where every session starts. A conversation's header can change it for that session.</small></span>
+    <select id="permsMode"><option value="default">Ask first</option><option value="acceptEdits">Allow file edits</option><option value="auto">Auto: Claude checks each action</option></select></label>
+  <div id="permsPresets" class="perm-presets"></div>
+  <div id="permsLists"></div>
+  <p class="dim perms-help">Rules look like <code>Bash(npm test:*)</code>, <code>Edit(src/**)</code>, <code>WebFetch(domain:github.com)</code>, or a tool name such as <code>WebSearch</code>. Never allowed wins over Always ask, which wins over Always allowed. Saved in <span id="permsFile" class="mono"></span>, which terminal sessions use too.</p>
+  <div class="modal-actions"><span class="grow"></span><button class="ghost-btn" id="permsCancel">Cancel</button><button class="primary-btn" id="permsSave">Save</button></div>
+</dialog>
 <dialog class="modal" id="addonListDialog" aria-labelledby="addonListTitle">
   <h2 id="addonListTitle">Installed addons</h2>
   <p class="dim">Claude Code addons on this computer, in your main setup (~/.claude).</p>

@@ -450,6 +450,8 @@ let nextAsk = 1;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const userMessage = text => ({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null, origin: { kind: 'human' } });
 
+// how much Claude may do without asking, as Shift+Tab picks in the terminal; 'default' keeps the person's own settings
+const MODES = ['default', 'acceptEdits', 'auto'];
 ipcMain.handle('chat:start', async (e, { cwd, prompt, resume, cont }) => {
   if (!isDir(cwd)) throw new Error(`Folder not found: ${cwd}`);
   if (resume && !UUID.test(resume)) throw new Error('That session id is not valid.');
@@ -506,7 +508,7 @@ ipcMain.handle('chat:start', async (e, { cwd, prompt, resume, cont }) => {
 
   const q = agentSdk.query({ prompt: input(), options });
   const end = () => { done = true; wake?.(); abort.abort(); };
-  chats.set(id, { push, end, interrupt: () => q.interrupt(), asks });
+  chats.set(id, { push, end, interrupt: () => q.interrupt(), setMode: m => q.setPermissionMode(m), asks });
   watchCwd(id, cwd, wc);
   (async () => {
     try {
@@ -538,6 +540,28 @@ ipcMain.on('chat:reply', (e, id, ask, answers) => {
   a.resolve({ behavior: 'allow', updatedInput: { ...a.input, answers: clean } });
 });
 ipcMain.handle('chat:stop', (e, id) => chats.get(id)?.interrupt().catch(() => {}));
+// Permission rules in the current person's Claude Code settings: the same ones terminal sessions use
+const settingsFile = () => path.join(configDir(), 'settings.json');
+ipcMain.handle('perms:get', () => {
+  const p = addons.readJson(settingsFile()).permissions || {};
+  return { mode: p.defaultMode || 'default', allow: p.allow || [], ask: p.ask || [], deny: p.deny || [], file: settingsFile() };
+});
+ipcMain.handle('perms:set', (e, { mode, allow, ask, deny }) => {
+  const s0 = addons.readJson(settingsFile());
+  // a mode set elsewhere (plan, bypass) may be kept as it is, but not newly chosen here
+  if (!MODES.includes(mode) && mode !== s0.permissions?.defaultMode) throw new Error('Unknown permission mode.');
+  const rules = list => (Array.isArray(list) ? [...new Set(list.map(r => String(r).trim()).filter(r => r && r.length <= 300 && !/[\r\n]/.test(r)))].slice(0, 500) : []);
+  const s = s0; // readJson throws on a broken file rather than replacing it
+  const p = { ...s.permissions, allow: rules(allow), ask: rules(ask), deny: rules(deny) };
+  if (mode === 'default') delete p.defaultMode; else p.defaultMode = mode;
+  for (const k of ['allow', 'ask', 'deny']) if (!p[k].length) delete p[k];
+  fs.mkdirSync(configDir(), { recursive: true });
+  addons.writeJson(settingsFile(), { ...s, permissions: p });
+});
+ipcMain.handle('chat:mode', async (e, id, mode) => {
+  if (!MODES.includes(mode)) throw new Error('Unknown permission mode.');
+  await chats.get(id)?.setMode(mode);
+});
 ipcMain.on('chat:close', (e, id) => chats.get(id)?.end());
 // Earlier messages of a session, from its transcript, so a resumed conversation shows them
 ipcMain.handle('chat:history', async (e, sessionId) => {

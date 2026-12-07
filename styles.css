@@ -439,6 +439,26 @@ h1 { margin: 0; font-family: var(--display); font-weight: var(--display-weight);
 .sess-status.s-done { color: var(--green); }
 .sess-head .segmented { margin: 0; }
 .sess-head .segmented button { padding: 4px 12px; font-size: 12.5px; }
+.perms { width: min(640px, calc(100vw - 48px)); }
+.perm-presets { padding: 12px 0; border-top: 1px solid var(--b1); }
+.perm-presets h3 { margin: 0 0 8px; font-size: 13.5px; }
+.perm-presets fieldset { border: 0; margin: 0 0 8px; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; }
+.perm-presets legend { padding: 0; margin-bottom: 4px; font-size: 12px; font-weight: 600; color: var(--fg3); }
+.perm-preset { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+.perm-preset input { accent-color: var(--accent); }
+.perms { max-height: calc(100vh - 48px); overflow-y: auto; }
+.perm-list { padding: 12px 0; border-top: 1px solid var(--b1); }
+.perm-list h3 { margin: 0 0 8px; font-size: 13.5px; }
+.perm-list h3 small { font-weight: 400; margin-left: 6px; }
+.perm-list ul { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.perm-list li { display: inline-flex; align-items: center; gap: 2px; background: var(--l1); border: 1px solid var(--b1); border-radius: 8px; padding: 2px 2px 2px 8px; }
+.perm-list li.dim { background: none; border: 0; padding: 0; }
+.perm-list code { font: 12.5px var(--mono); }
+.perm-list .icon-btn { width: 24px; height: 24px; }
+.perm-add { display: flex; gap: 8px; }
+.perm-add input { flex: 1; height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--b2); background: var(--input); color: var(--fg); font: 13px var(--mono); }
+.perms-help code { font: 12px var(--mono); }
+.sess-mode { height: 30px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--b2); background: var(--l1); color: var(--fg); font: inherit; font-size: 12.5px; }
 .tab.s-working .dot { background: var(--amber); box-shadow: 0 0 0 3px color-mix(in srgb, var(--amber) 18%, transparent); }
 .tab.s-needs .dot { background: var(--blue); box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 22%, transparent); }
 

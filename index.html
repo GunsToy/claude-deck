@@ -33,18 +33,26 @@
   <aside id="sidebar">
     <div class="profile" id="profile"><select id="profileSel" aria-label="Who is using Claude?" title="Who is using Claude?"></select><input id="profileNew" placeholder="Type a name, press Enter" hidden spellcheck="false"><button class="icon-btn" id="profileRename" title="Rename this person" hidden><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/></svg></button><button class="icon-btn" id="profileRemove" title="Remove this person" hidden><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg></button><button class="icon-btn" id="profileGithub" title="This person's GitHub folder and account"><svg viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3zM3 7V5h6l2 2"/></svg></button><button class="icon-btn" id="profileAdd" title="Add a person"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></div>
     <div class="mode" role="group" aria-label="Mode"><button class="ghost-btn active" id="modeCode" title="Build and fix things on this computer with Claude">Projects</button><button class="ghost-btn" id="modeChat" title="Everyday chat with Claude, like the Claude website">Chat</button></div>
-    <button class="primary-btn" id="newBtn">
+    <button class="primary-btn side-code" id="newBtn">
       <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>New session
     </button>
-    <label class="search">
+    <label class="search side-code">
       <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>
       <input id="search" placeholder="Search projects" spellcheck="false">
     </label>
-    <div class="section-head">
+    <div class="section-head side-code">
       <span>Projects</span>
       <button class="icon-btn" id="addFolder" title="Add a folder"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
     </div>
-    <nav class="list" id="list"></nav>
+    <nav class="list side-code" id="list"></nav>
+    <!-- Chat mode's own sidebar: claude.ai's chats, in place of claude.ai's hidden sidebar -->
+    <button class="primary-btn side-chat" id="newChatBtn"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>New chat</button>
+    <label class="search side-chat">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>
+      <input id="chatSearch" placeholder="Search chats" spellcheck="false">
+    </label>
+    <div class="section-head side-chat"><span>Recent chats</span></div>
+    <nav class="list side-chat" id="chatList" aria-label="Recent chats"></nav>
     <div class="usage" id="usage" aria-label="Claude usage"></div>
     <div class="update-box" id="updateBox" hidden>
       <div class="meter-top"><span id="updateStep"></span><b id="updatePct"></b></div>

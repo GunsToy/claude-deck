@@ -47,6 +47,37 @@ function openChat() {
   const part = `persist:claude-${activeProfile || 'default'}`;
   if ($('chat').firstChild?.getAttribute('partition') === part) return;
   $('chat').innerHTML = `<webview src="https://claude.ai/" partition="${esc(part)}"></webview>`;
+  claudeChats = []; claudePath = '';
+  const wv = webview();
+  wv.addEventListener('dom-ready', () => { wv.insertCSS(HIDE_CLAUDE_SIDEBAR); readChats(); });
+  wv.addEventListener('did-navigate-in-page', readChats);
+}
+// claude.ai's own sidebar is hidden, and its recent chats are listed in Inarch's sidebar instead.
+// shortcut: relies on claude.ai's page structure (aside "Sidebar", data-testid sidebar-recents); if they change it, their sidebar shows again and ours lists nothing
+const HIDE_CLAUDE_SIDEBAR = 'aside[aria-label="Sidebar"]{display:none!important}';
+const RECENTS = '[data-testid="sidebar-recents"] a[href^="/chat/"]';
+const CHAT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+let claudeChats = [], claudePath = '', chatPoll = null;
+const webview = () => $('chat').querySelector('webview');
+async function readChats() {
+  const wv = webview();
+  if (!wv || view.type !== 'chat') return;
+  let r;
+  try { r = await wv.executeJavaScript(`({ path: location.pathname, chats: [...document.querySelectorAll('${RECENTS}')].map(a => ({ id: a.getAttribute('href').slice(6), title: a.textContent.trim() })) })`); }
+  catch { return; } // still loading
+  const chats = (Array.isArray(r?.chats) ? r.chats : []).filter(c => CHAT_ID.test(c.id)).map(c => ({ id: c.id, title: String(c.title).slice(0, 200) || 'Untitled' })).slice(0, 200);
+  if (JSON.stringify([chats, r.path]) === JSON.stringify([claudeChats, claudePath])) return;
+  claudeChats = chats; claudePath = String(r.path);
+  renderChatSide();
+}
+// in-page navigation through claude.ai's own (hidden) links, so the page doesn't reload
+function goClaude(where) {
+  const wv = webview();
+  if (!wv) return;
+  if (where === 'new') wv.executeJavaScript(`(document.querySelector('a[href="/new"]') || { click() { location.assign('/new'); } }).click()`);
+  else if (where === 'all') wv.loadURL('https://claude.ai/recents');
+  else if (CHAT_ID.test(where)) wv.executeJavaScript(`document.querySelector('${RECENTS}[href="/chat/${where}"]')?.click()`);
+  setTimeout(readChats, 400);
 }
 $('modeChat').onclick = () => show({ type: 'chat' });
 $('modeCode').onclick = () => show({ type: 'home' });
@@ -120,6 +151,10 @@ function show(v) {
   $('chat').hidden = v.type !== 'chat';
   $('modeCode').classList.toggle('active', v.type !== 'chat'); $('modeChat').classList.toggle('active', v.type === 'chat');
   if (v.type === 'chat') openChat();
+  // the chat list changes as you chat, so it's read again every few seconds while Chat is showing
+  clearInterval(chatPoll); chatPoll = v.type === 'chat' ? setInterval(readChats, 4000) : null;
+  $('sidebar').classList.toggle('chat-mode', v.type === 'chat');
+  if (v.type === 'chat') { renderChatSide(); readChats(); }
   for (const [id, t] of terms) t.el.hidden = !(v.type === 'term' && v.id === id);
   if (v.type === 'project') renderProject();
   if (v.type === 'term') { const t = terms.get(v.id); requestAnimationFrame(() => { if (t.term) { t.fit.fit(); t.term.focus(); } else t.input?.focus(); }); }
@@ -139,6 +174,17 @@ function renderTabs() {
   $('tabs').innerHTML = html;
 }
 
+// Chat mode has its own sidebar, listing claude.ai's chats
+function renderChatSide() {
+  const q = $('chatSearch').value.toLowerCase();
+  const list = claudeChats.filter(c => c.title.toLowerCase().includes(q));
+  $('chatList').innerHTML = list.map(c => `
+      <button class="item ${claudePath === `/chat/${c.id}` ? 'active' : ''}" data-claude-chat="${esc(c.id)}" title="${esc(c.title)}">
+        <span class="avatar chat-ico">${ICON.chat}</span><span class="meta"><b>${esc(c.title)}</b></span>
+      </button>`).join('') ||
+      `<div class="empty">${claudePath.startsWith('/login') || !claudePath ? 'Sign in on the right to see your chats.' : q ? 'No matches' : 'No chats yet'}</div>`;
+  if (claudeChats.length) $('chatList').insertAdjacentHTML('beforeend', '<button class="item all-chats" data-claude-chat="all"><span class="meta"><small>All chats…</small></span></button>');
+}
 function renderSidebar() {
   const q = $('search').value.toLowerCase();
   const running = new Set([...terms.values()].filter(t => !t.exited).map(t => (deck.platform === 'win32' ? t.cwd.toLowerCase() : t.cwd)));
@@ -625,6 +671,8 @@ wireComposer($('projectComposer'), prompt => { openConvo({ cwd: view.path, promp
 
 // ---------- events ----------
 document.addEventListener('click', async e => {
+  const cc = e.target.closest('[data-claude-chat]');
+  if (cc) return goClaude(cc.dataset.claudeChat);
   const el = e.target.closest('[data-close],[data-term],[data-home],[data-project],[data-resume],[data-ptab],[data-act],[data-quick],[data-view],[data-answer]');
   if (!el) return;
   const d = el.dataset;
@@ -1021,7 +1069,9 @@ async function addFolder() {
   show({ type: 'project', path: dir });
 }
 
-$('newBtn').onclick = () => { show({ type: 'home' }); $('homeComposer').querySelector('textarea').focus(); };
+$('newChatBtn').onclick = () => goClaude('new');
+$('chatSearch').oninput = renderChatSide;
+$('newBtn').onclick = () => { if (view.type === 'chat') return goClaude('new'); show({ type: 'home' }); $('homeComposer').querySelector('textarea').focus(); };
 $('addFolder').onclick = addFolder;
 $('refresh').onclick = async () => { await Promise.all([load(), loadUsage()]); toast(`${projects.length} projects found`); };
 $('search').oninput = renderSidebar;

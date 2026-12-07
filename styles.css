@@ -458,6 +458,10 @@ h1 { margin: 0; font-family: var(--display); font-weight: var(--display-weight);
 .perm-add { display: flex; gap: 8px; }
 .perm-add input { flex: 1; height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--b2); background: var(--input); color: var(--fg); font: 13px var(--mono); }
 .perms-help code { font: 12px var(--mono); }
+#sidebar.chat-mode .side-code, #sidebar:not(.chat-mode) .side-chat { display: none; }
+.chat-ico { display: grid; place-items: center; background: var(--l2); color: var(--fg3); }
+.chat-ico svg { width: 15px; height: 15px; }
+.all-chats { color: var(--fg3); }
 .sess-mode { height: 30px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--b2); background: var(--l1); color: var(--fg); font: inherit; font-size: 12.5px; }
 .tab.s-working .dot { background: var(--amber); box-shadow: 0 0 0 3px color-mix(in srgb, var(--amber) 18%, transparent); }
 .tab.s-needs .dot { background: var(--blue); box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 22%, transparent); }

@@ -27,7 +27,7 @@ Every Claude session started from Inarch gets a read-only `screenshot` tool (MCP
 
 The dropdown at the top of the sidebar picks who is using Claude. **Me (main)** is your normal `~/.claude` setup. **+** adds a person, and the pencil and bin rename or remove them. Each person is a separate Claude Code config folder in `~/.claude-profiles/<name>` with their own history, settings, `CLAUDE.md`, plugins and login, all on the same Claude account. Sessions already open keep the person they started with. Removing someone deletes their folder.
 
-The **Chat | Projects** switch picks between the claude.ai chat app (embedded, with a separate sign-in for each person) and Claude Code. Google sign-in is often refused inside embedded apps, so use the emailed sign-in link. Renaming a person signs them out of Chat.
+The **Chat | Projects** switch picks between the claude.ai chat app (embedded, with a separate sign-in for each person) and Claude Code. Google sign-in is often refused inside embedded apps, so use the emailed sign-in link. In Chat, Inarch's sidebar switches to your claude.ai chats (with **New chat**, search and **All chats…**) and claude.ai's own sidebar is hidden, so there's one sidebar at a time. Renaming a person signs them out of Chat.
 
 ## Conversation view
 

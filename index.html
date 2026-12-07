@@ -4,24 +4,33 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: file:">
 <title>Inarch</title>
-<link rel="stylesheet" href="node_modules/@fontsource-variable/inter/index.css">
-<link rel="stylesheet" href="node_modules/@fontsource/geist-mono/400.css">
-<link rel="stylesheet" href="node_modules/@fontsource/geist-mono/500.css">
+<!-- fonts ship inside the app (no web fonts): Poodle House, Editorial and Mechanicus sets -->
+<link rel="stylesheet" href="node_modules/@fontsource-variable/figtree/index.css">
+<link rel="stylesheet" href="node_modules/@fontsource/marcellus/index.css">
+<link rel="stylesheet" href="node_modules/@fontsource/ibm-plex-mono/400.css">
+<link rel="stylesheet" href="node_modules/@fontsource/ibm-plex-mono/500.css">
+<link rel="stylesheet" href="node_modules/@fontsource-variable/dm-sans/index.css">
+<link rel="stylesheet" href="node_modules/@fontsource-variable/fraunces/index.css">
+<link rel="stylesheet" href="node_modules/@fontsource/dm-mono/400.css">
+<link rel="stylesheet" href="node_modules/@fontsource/dm-mono/500.css">
+<link rel="stylesheet" href="node_modules/@fontsource-variable/grenze-gotisch/index.css">
+<link rel="stylesheet" href="node_modules/@fontsource-variable/oxanium/index.css">
 <link rel="stylesheet" href="node_modules/@xterm/xterm/css/xterm.css">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <div class="titlebar">
   <div class="brand">
+    <button class="icon-btn" id="sideBtn" title="Collapse sidebar" aria-label="Collapse sidebar" aria-expanded="true" aria-controls="sidebar"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
     <svg class="logo" viewBox="0 0 512 512" aria-hidden="true"><rect x="32" y="32" width="448" height="448" rx="139" fill="#1c1c1c" stroke="#2e2e2e" stroke-width="13"/><path d="M164 412C164 316 200 262 256 240M348 412C348 316 312 262 256 240M256 240V150" stroke="#d97757" stroke-width="36" stroke-linecap="round" fill="none"/><path d="M226 262L286 262" stroke="#f2b89e" stroke-width="26" stroke-linecap="round"/><path d="M256 168C262 120 300 92 352 92C346 142 308 170 256 168Z" fill="#f2b89e"/></svg>
-    <span>Inarch</span><span class="ver mono" id="version"></span>
+    <span class="brand-name">Inarch</span><span class="ver mono" id="version"></span>
   </div>
   <nav class="tabs" id="tabs" aria-label="Open sessions"></nav>
   <button class="icon-btn preview-btn" id="previewBtn" title="Preview (Ctrl+Shift+P)" aria-label="Toggle preview" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M14 4v16"/></svg></button>
 </div>
 
 <div class="shell">
-  <aside>
+  <aside id="sidebar">
     <div class="profile" id="profile"><select id="profileSel" aria-label="Who is using Claude?" title="Who is using Claude?"></select><input id="profileNew" placeholder="Type a name, press Enter" hidden spellcheck="false"><button class="icon-btn" id="profileRename" title="Rename this person" hidden><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/></svg></button><button class="icon-btn" id="profileRemove" title="Remove this person" hidden><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg></button><button class="icon-btn" id="profileGithub" title="This person's GitHub folder and account"><svg viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3zM3 7V5h6l2 2"/></svg></button><button class="icon-btn" id="profileAdd" title="Add a person"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></div>
     <div class="mode" role="group" aria-label="Mode"><button class="ghost-btn active" id="modeCode" title="Build and fix things on this computer with Claude">Projects</button><button class="ghost-btn" id="modeChat" title="Everyday chat with Claude, like the Claude website">Chat</button></div>
     <button class="primary-btn" id="newBtn">
@@ -43,14 +52,12 @@
     </div>
     <div class="aside-foot">
       <button class="ghost-btn" id="refresh"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg>Refresh</button>
-      <button class="ghost-btn" id="addonBtn" title="Sync plugins, skills, MCP servers and hooks between installs"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5.3M20 4v4h-4M20 12a8 8 0 0 1-14 5.3M4 20v-4h4"/></svg><span>Addons</span></button>
-      <button class="ghost-btn" id="updateBtn" title="Check for updates"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span>Updates</span></button>
+      <button class="ghost-btn" id="settingsBtn" title="Theme, fonts, addons and updates"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Settings</span></button>
     </div>
   </aside>
 
   <main>
     <section class="view" id="home">
-      <div class="glow"></div>
       <div class="home-inner">
         <h1>What should we build today?</h1>
         <form class="composer" id="homeComposer">
@@ -159,9 +166,31 @@
   </div>
 </dialog>
 
+<dialog class="modal" id="settingsDialog" aria-labelledby="settingsTitle">
+  <h2 id="settingsTitle">Settings</h2>
+  <label class="setting"><span class="grow"><b>Theme</b><small>Inarch's own look, or a green-screen dataslate.</small></span>
+    <select id="skinSel">
+      <option value="inarch">Inarch</option>
+      <option value="dataslate">Dataslate</option>
+    </select></label>
+  <div class="setting" id="modeRow"><span class="grow"><b>Mode</b><small>Run <code>/theme</code> in a Claude session to match it.</small></span>
+    <div class="segmented" role="group" aria-label="Mode"><button id="themeDark" aria-pressed="true">Dark</button><button id="themeLight" aria-pressed="false">Light</button></div></div>
+  <label class="setting" id="fontRow"><span class="grow"><b>Fonts</b><small>Shipped with Inarch, so they work offline.</small></span>
+    <select id="fontSel">
+      <option value="poodle">Poodle House</option>
+      <option value="editorial">Editorial</option>
+      <option value="mechanicus">Mechanicus</option>
+    </select></label>
+  <div class="setting"><span class="grow"><b>Addons</b><small>Sync plugins, skills, MCP servers and hooks between computers.</small></span>
+    <button class="ghost-btn" id="addonBtn" title="Sync plugins, skills, MCP servers and hooks between installs"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5.3M20 4v4h-4M20 12a8 8 0 0 1-14 5.3M4 20v-4h4"/></svg><span>Sync…</span></button></div>
+  <div class="setting"><span class="grow"><b>Updates</b><small>You have version <span id="settingsVersion"></span>.</small></span>
+    <button class="ghost-btn" id="updateBtn" title="Check for updates"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span>Check for updates</span></button></div>
+  <div class="modal-actions"><span class="grow"></span><button class="primary-btn" id="settingsClose">Done</button></div>
+</dialog>
+
 <dialog class="modal" id="addonDialog" aria-labelledby="addonTitle">
   <h2 id="addonTitle">Sync addons</h2>
-  <p class="dim">Plugins, skills, MCP servers, hooks and your global CLAUDE.md, kept in a private <code>claude-deck-sync</code> repo on your GitHub. MCP secrets stay on each computer.</p>
+  <p class="dim">Plugins, skills, MCP servers, hooks, your global CLAUDE.md and your people (their pins, ignored repos and GitHub folders), kept in a private <code>claude-deck-sync</code> repo on your GitHub. MCP secrets stay on each computer.</p>
   <p id="addonStatus" aria-live="polite"></p>
   <div class="modal-actions">
     <button class="ghost-btn" id="addonMain" title="Only the main install can push, so a half-set-up computer can't overwrite your good config">Make this the main install</button>

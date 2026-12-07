@@ -270,7 +270,7 @@ const installId = () => {
   const f = path.join(app.getPath('userData'), 'install-id');
   try { return fs.readFileSync(f, 'utf8'); } catch { const id = crypto.randomUUID(); fs.writeFileSync(f, id); return id; }
 };
-const addonOpts = () => ({ home: os.homedir(), platform: process.platform, backup: path.join(app.getPath('userData'), 'addon-backup') });
+const addonOpts = () => ({ home: os.homedir(), platform: process.platform, people: peopleFile(), backup: path.join(app.getPath('userData'), 'addon-backup') });
 // gh as the credential helper for this repo only, so pushing needs no `gh auth setup-git`
 const git = args => sh('git', ['-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential',
   '-c', 'user.name=Inarch', '-c', 'user.email=claude-deck@users.noreply.github.com', ...args], { cwd: syncDir(), timeout: 120000 });
@@ -372,6 +372,16 @@ ipcMain.handle('preview:read', async (e, file) => {
   if (!st?.isFile()) return null;
   return /\.html?$/i.test(file) ? snapshot(file) : pathToFileURL(file).href;
 });
+// The environment every session runs in, terminal or conversation
+function sessionEnv() {
+  const env = { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor' };
+  // if Deck was itself launched from a Claude session, these would make every child session think it's nested
+  if (readProfile()) env.CLAUDE_CONFIG_DIR = configDir();
+  Object.assign(env, ghEnv()); // gh and git push in their sessions use their own GitHub login
+  for (const k of ['CLAUDECODE', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SSE_PORT']) delete env[k];
+  return env;
+}
+
 ipcMain.handle('pty:spawn', (e, { cwd, kind, args = [], cols = 100, rows = 30 }) => {
   if (!isDir(cwd)) throw new Error(`Folder not found: ${cwd}`);
   let file, argv;
@@ -388,12 +398,7 @@ ipcMain.handle('pty:spawn', (e, { cwd, kind, args = [], cols = 100, rows = 30 })
     args = [...args, ...screenTool()];
     [file, argv] = claude.endsWith('.cmd') ? ['cmd.exe', ['/c', claude, ...args]] : [claude, args];
   }
-  const env = { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor' };
-  // if Deck was itself launched from a Claude session, these would make every child session think it's nested
-  if (readProfile()) env.CLAUDE_CONFIG_DIR = configDir();
-  Object.assign(env, ghEnv()); // gh and git push in their sessions use their own GitHub login
-  for (const k of ['CLAUDECODE', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SSE_PORT']) delete env[k];
-  const p = pty.spawn(file, argv, { name: 'xterm-256color', cwd, cols, rows, env });
+  const p = pty.spawn(file, argv, { name: 'xterm-256color', cwd, cols, rows, env: sessionEnv() });
   const id = nextId++;
   const wc = e.sender;
   terms.set(id, p);
@@ -404,15 +409,138 @@ ipcMain.handle('pty:spawn', (e, { cwd, kind, args = [], cols = 100, rows = 30 })
 });
 ipcMain.on('pty:write', (e, id, d) => terms.get(id)?.write(d));
 ipcMain.on('pty:resize', (e, id, c, r) => { try { terms.get(id)?.resize(c, r); } catch { /* pty already gone */ } });
+// Match the native window buttons and the window's background to the app's light or dark theme
+ipcMain.on('theme', (e, c) => {
+  const win = BrowserWindow.fromWebContents(e.sender);
+  const hex = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
+  if (!win || !hex(c?.bg) || !hex(c.chrome) || !hex(c.symbol)) return;
+  win.setBackgroundColor(c.bg);
+  try { win.setTitleBarOverlay({ color: c.chrome, symbolColor: c.symbol }); } catch { /* no overlay on this platform */ }
+});
 ipcMain.on('pty:kill', (e, id) => { terms.get(id)?.kill(); terms.delete(id); unwatch(id); });
+
+// ---------- conversation sessions: Claude Code driven through the Agent SDK, drawn by the renderer ----------
+const chats = new Map(); // id -> { push, end, interrupt, asks }
+let agentSdk;
+let nextAsk = 1;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const userMessage = text => ({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null, origin: { kind: 'human' } });
+
+ipcMain.handle('chat:start', async (e, { cwd, prompt, resume, cont }) => {
+  if (!isDir(cwd)) throw new Error(`Folder not found: ${cwd}`);
+  if (resume && !UUID.test(resume)) throw new Error('That session id is not valid.');
+  const claude = lib.findClaude();
+  if (!claude) throw new Error('Claude Code is not installed or not on PATH.');
+  agentSdk ??= await import('@anthropic-ai/claude-agent-sdk'); // ESM only
+  const id = nextId++;
+  const wc = e.sender;
+  const send = (...a) => { if (!wc.isDestroyed()) wc.send(...a); };
+
+  // prompts the person types, fed to Claude Code as they arrive; the session stays open between turns
+  const queue = [];
+  let wake = null, done = false;
+  async function* input() {
+    while (!done) {
+      if (queue.length) yield queue.shift();
+      else await new Promise(r => (wake = r));
+    }
+  }
+  const push = m => { queue.push(m); wake?.(); wake = null; };
+  if (typeof prompt === 'string' && prompt.trim()) push(userMessage(prompt));
+
+  const asks = new Map(); // permission questions waiting for the person: askId -> { resolve, suggestions }
+  const abort = new AbortController();
+  const [, settings, , mcp] = screenTool();
+  const options = {
+    cwd, env: sessionEnv(), abortController: abort, pathToClaudeCodeExecutable: claude,
+    systemPrompt: { type: 'preset', preset: 'claude_code' }, // the same prompt as a terminal session, not the SDK's minimal one
+    extraArgs: { settings, 'mcp-config': mcp }, // the screen tool and its "look" gate, as terminal sessions get them
+    canUseTool: (tool, toolInput, { signal, suggestions }) => new Promise(resolve => {
+      const ask = nextAsk++;
+      // Claude's multiple-choice questions come through here too: the answers go back inside the tool's input
+      if (tool === 'AskUserQuestion' && Array.isArray(toolInput?.questions)) {
+        const questions = toolInput.questions.slice(0, 4).map(q => ({
+          question: String(q?.question ?? ''), header: String(q?.header ?? ''), multiSelect: !!q?.multiSelect,
+          options: (Array.isArray(q?.options) ? q.options : []).slice(0, 6).map(o => ({ label: String(o?.label ?? ''), description: String(o?.description ?? '') })),
+        }));
+        asks.set(ask, { resolve, input: toolInput, questions });
+        signal.addEventListener('abort', () => { if (asks.delete(ask)) { send('chat:unask', id, ask); resolve({ behavior: 'deny', message: 'Cancelled.' }); } }, { once: true });
+        return send('chat:question', id, ask, questions);
+      }
+      asks.set(ask, { resolve, suggestions });
+      signal.addEventListener('abort', () => { if (asks.delete(ask)) { send('chat:unask', id, ask); resolve({ behavior: 'deny', message: 'Cancelled.' }); } }, { once: true });
+      send('chat:ask', id, ask, lib.toolSummary(tool, toolInput || {}), tool);
+    }),
+  };
+  if (resume) options.resume = resume;
+  else if (cont) options.continue = true;
+  // npm installs claude as a .cmd on Windows, which needs cmd.exe to run, as the terminal path does
+  if (claude.endsWith('.cmd')) {
+    options.spawnClaudeCodeProcess = ({ command, args, cwd: dir, env, signal }) =>
+      require('child_process').spawn('cmd.exe', ['/c', command, ...args], { cwd: dir, env, signal, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  }
+
+  const q = agentSdk.query({ prompt: input(), options });
+  const end = () => { done = true; wake?.(); abort.abort(); };
+  chats.set(id, { push, end, interrupt: () => q.interrupt(), asks });
+  watchCwd(id, cwd, wc);
+  (async () => {
+    try {
+      for await (const m of q) { const items = lib.chatItems(m); if (items.length) send('chat:items', id, items); }
+    } catch (err) {
+      if (!abort.signal.aborted) send('chat:items', id, [{ kind: 'error', text: String(err?.message || err) }]);
+    } finally {
+      chats.delete(id); unwatch(id); send('chat:exit', id);
+    }
+  })();
+  return id;
+});
+ipcMain.on('chat:send', (e, id, text) => { if (typeof text === 'string' && text.trim()) chats.get(id)?.push(userMessage(text)); });
+ipcMain.on('chat:answer', (e, id, ask, choice) => {
+  const a = chats.get(id)?.asks.get(ask);
+  if (!a || !['allow', 'always', 'deny'].includes(choice)) return;
+  chats.get(id).asks.delete(ask);
+  a.resolve(choice === 'deny' ? { behavior: 'deny', message: 'The person declined this.' }
+    : { behavior: 'allow', ...(choice === 'always' && a.suggestions ? { updatedPermissions: a.suggestions } : {}) });
+});
+// answers to a multiple-choice card: question text -> chosen label(s), or null when the person skipped it
+ipcMain.on('chat:reply', (e, id, ask, answers) => {
+  const a = chats.get(id)?.asks.get(ask);
+  if (!a?.questions) return;
+  chats.get(id).asks.delete(ask);
+  if (!answers || typeof answers !== 'object') return a.resolve({ behavior: 'deny', message: 'The person skipped these questions. Carry on with your best judgement, or ask in plain text.' });
+  const clean = {};
+  for (const q of a.questions) if (typeof answers[q.question] === 'string' && answers[q.question].trim()) clean[q.question] = answers[q.question].slice(0, 2000);
+  a.resolve({ behavior: 'allow', updatedInput: { ...a.input, answers: clean } });
+});
+ipcMain.handle('chat:stop', (e, id) => chats.get(id)?.interrupt().catch(() => {}));
+ipcMain.on('chat:close', (e, id) => chats.get(id)?.end());
+// Earlier messages of a session, from its transcript, so a resumed conversation shows them
+ipcMain.handle('chat:history', async (e, sessionId) => {
+  if (!UUID.test(sessionId || '')) return [];
+  const root = claudeProjects();
+  const dirs = await fs.promises.readdir(root).catch(() => []);
+  for (const d of dirs) {
+    const text = await fs.promises.readFile(path.join(root, d, `${sessionId}.jsonl`), 'utf8').catch(() => null);
+    if (text == null) continue;
+    const items = [];
+    for (const line of text.split('\n')) { try { items.push(...lib.chatItems(JSON.parse(line))); } catch { /* partial line */ } }
+    return items.filter(i => i.kind !== 'done' && i.kind !== 'init').slice(-300);
+  }
+  return [];
+});
+ipcMain.handle('git:branch', (e, cwd) => new Promise(resolve => {
+  if (!isDir(cwd)) return resolve('');
+  execFile('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd, timeout: 3000, windowsHide: true }, (err, out) => resolve(err ? '' : out.trim()));
+}));
 
 function createWindow() {
   const win = new BrowserWindow({
     width: 1440, height: 920, minWidth: 900, minHeight: 600,
-    title: 'Inarch', backgroundColor: '#050505', show: false,
+    title: 'Inarch', backgroundColor: '#161412', show: false,
     icon: path.join(__dirname, 'build', 'icon.png'),
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#0b0b0b', symbolColor: '#9e9e9e', height: 44 },
+    titleBarOverlay: { color: '#1b1816', symbolColor: '#bdb4aa', height: 44 },
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, webviewTag: true },
   });
   win.once('ready-to-show', () => win.show());
@@ -451,5 +579,5 @@ app.on('web-contents-created', (e, wc) => {
 });
 if (IS_WIN) app.setAppUserModelId('local.claude-deck'); // must equal build.appId
 app.whenReady().then(createWindow);
-app.on('before-quit', () => terms.forEach(t => t.kill()));
+app.on('before-quit', () => { terms.forEach(t => t.kill()); chats.forEach(c => c.end()); });
 app.on('window-all-closed', () => app.quit());

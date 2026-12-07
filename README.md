@@ -29,11 +29,21 @@ The dropdown at the top of the sidebar picks who is using Claude. **Me (main)** 
 
 The **Chat | Projects** switch picks between the claude.ai chat app (embedded, with a separate sign-in for each person) and Claude Code. Google sign-in is often refused inside embedded apps, so use the emailed sign-in link. Renaming a person signs them out of Chat.
 
+## Conversation view
+
+Claude sessions open as a conversation: Claude's replies, the files it reads and edits (with a small diff), the commands it runs and their output as tidy cards, an **Allow / Always allow / Deny** card when it needs permission, and a card to pick answers when Claude asks you multiple-choice questions. The tab and the bar above the session show **Working**, **Needs you** or **Done**. **Stop** ends the current turn.
+
+The **Conversation | Terminal** switch in that bar moves the same session to the real Claude Code terminal and back, when Claude isn't mid-turn. Use the terminal for interactive commands such as `/login`, `/config` or `/theme`. Shells always open as terminals. Inarch drives Claude Code through the [Agent SDK](https://code.claude.com/docs/en/agent-sdk) with your installed `claude`, so conversations use the same login, settings, `CLAUDE.md`, plugins and MCP servers as terminal sessions.
+
+## Look
+
+**Settings** (next to **Refresh** at the bottom of the sidebar) picks the theme: **Inarch** (the default) or **Dataslate**, green phosphor text on black with brass trim, scanlines and gothic headings. With Inarch you also pick light or dark mode and the fonts: **Poodle House** (Marcellus and Figtree, the default), **Editorial** (Fraunces and DM Sans) or **Mechanicus** (Grenze Gotisch, Oxanium and VT323). The fonts ship inside the app, so nothing is loaded from the web. The panel button next to the logo collapses the sidebar to a strip of project icons. Inarch remembers all three. Claude Code chooses its own colours inside a session, so run `/theme` in a session to match light or dark mode.
+
 ## Usage and updates
 
 The bars at the bottom of the sidebar show your Claude plan usage: the 5-hour session window and the week, with when each resets. They use Claude Code's login; when you are signed out, a **Log in to Claude** button takes their place and opens a session that runs `/login`. They refresh every 5 minutes and when you click **Refresh**.
 
-**Updates** checks this repo's GitHub Releases for a newer version, downloads it with a progress bar, installs it and restarts. Installed copies don't need the source code, build tools or a GitHub login.
+**Check for updates** in **Settings** checks this repo's GitHub Releases for a newer version, downloads it with a progress bar, installs it and restarts. Installed copies don't need the source code, build tools or a GitHub login.
 
 ## New and changed projects on GitHub
 
@@ -43,7 +53,7 @@ If pulling fails, or you want a project to match GitHub exactly, tick **Overwrit
 
 ## Addons
 
-**Addons** in the sidebar syncs your Claude Code plugins and marketplaces, skills (`~/.claude/skills`), MCP servers, hooks and global `CLAUDE.md` between computers. It keeps them in a private `claude-deck-sync` repo on the GitHub account `gh` is signed in to, created on your first push.
+**Sync…** under Addons in **Settings** syncs your Claude Code plugins and marketplaces, skills (`~/.claude/skills`), MCP servers, hooks, global `CLAUDE.md` and your people (pins, ignored repos, GitHub folders) between computers. It keeps them in a private `claude-deck-sync` repo on the GitHub account `gh` is signed in to, created on your first push.
 
 - **Push** copies this computer's addons to GitHub. **Pull** copies them from GitHub to this computer: plugins and MCP servers are merged in, while `CLAUDE.md`, hooks and skills with the same name are replaced. The old files are backed up first.
 - **Make this the main install** marks your best-set-up computer as the hub. After that, only it can push, so a half-set-up computer can't overwrite the good config.

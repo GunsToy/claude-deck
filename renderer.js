@@ -122,7 +122,7 @@ function show(v) {
   if (v.type === 'chat') openChat();
   for (const [id, t] of terms) t.el.hidden = !(v.type === 'term' && v.id === id);
   if (v.type === 'project') renderProject();
-  if (v.type === 'term') { const t = terms.get(v.id); requestAnimationFrame(() => { t.fit.fit(); t.term.focus(); }); }
+  if (v.type === 'term') { const t = terms.get(v.id); requestAnimationFrame(() => { if (t.term) { t.fit.fit(); t.term.focus(); } else t.input?.focus(); }); }
   renderTabs(); renderSidebar();
   // only on view change, so title updates don't undo a manual scroll
   $('tabs').querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -131,7 +131,8 @@ function show(v) {
 function renderTabs() {
   let html = `<button class="tab home ${view.type !== 'term' && view.type !== 'chat' ? 'active' : ''}" data-home title="Home">${ICON.home}</button>`;
   for (const [id, t] of terms) {
-    html += `<div class="tab ${view.type === 'term' && view.id === id ? 'active' : ''} ${t.exited ? 'exited' : ''}" data-term="${id}" title="${esc(t.title)}&#10;${esc(t.cwd)}">
+    paintHead(t);
+    html += `<div class="tab ${view.type === 'term' && view.id === id ? 'active' : ''} ${t.exited ? 'exited' : ''} ${t.status ? `s-${t.status}` : ''}" data-term="${id}" title="${esc(t.title)}&#10;${esc(t.cwd)}">
       <span class="dot"></span><span class="t">${esc(t.title)}</span>
       <button class="x" data-close="${id}" aria-label="Close tab">${ICON.x}</button></div>`;
   }
@@ -212,21 +213,58 @@ async function renderProject() {
 }
 
 // ---------- terminals ----------
-const THEME = {
-  background: '#050505', foreground: '#e8e8e8', cursor: '#fcfcfc', cursorAccent: '#050505',
-  selectionBackground: 'rgba(252,252,252,0.20)', selectionInactiveBackground: 'rgba(217,119,87,0.55)', // inactive = find bar has focus, so this marks the current match
-  black: '#1c1c1c', red: '#f28b82', green: '#8ee3a0', yellow: '#fdd84a', blue: '#91a6f5', magenta: '#b8a1f5', cyan: '#6fd3ea', white: '#d6d6d6',
-  brightBlack: '#5c5c5c', brightRed: '#ffa69e', brightGreen: '#a9f0b8', brightYellow: '#ffe57a', brightBlue: '#adbdfa', brightMagenta: '#cdbbfa', brightCyan: '#94e2f2', brightWhite: '#fcfcfc',
+// Warm palettes to match styles.css; Claude Code picks its own colours too, so set its /theme to match.
+const TERM_THEMES = {
+  dark: {
+    background: '#161412', foreground: '#e9e2d9', cursor: '#f2b89e', cursorAccent: '#161412',
+    selectionBackground: 'rgba(242,184,158,0.25)', selectionInactiveBackground: 'rgba(217,119,87,0.55)', // inactive = find bar has focus, so this marks the current match
+    black: '#2a2622', red: '#e07a6f', green: '#7fb38a', yellow: '#e0a458', blue: '#6fa8dc', magenta: '#c49bd6', cyan: '#6cc4c0', white: '#d9d1c7',
+    brightBlack: '#8f867c', brightRed: '#f0a097', brightGreen: '#a3cdab', brightYellow: '#ecc07f', brightBlue: '#96c0e8', brightMagenta: '#d8b8e6', brightCyan: '#93d8d4', brightWhite: '#f4efe9',
+  },
+  dataslate: {
+    background: '#0b0f0a', foreground: '#b6f0a0', cursor: '#e8cf86', cursorAccent: '#0b0f0a',
+    selectionBackground: 'rgba(143,224,122,0.22)', selectionInactiveBackground: 'rgba(201,162,74,0.55)',
+    black: '#1d2b1b', red: '#ff6a55', green: '#8fe07a', yellow: '#e8cf86', blue: '#7fc4c9', magenta: '#d39ad6', cyan: '#8fe0c9', white: '#a6dc90',
+    brightBlack: '#79ad68', brightRed: '#ff9282', brightGreen: '#b6f0a0', brightYellow: '#f2dfa6', brightBlue: '#a6dde0', brightMagenta: '#e4bde6', brightCyan: '#b4f0e0', brightWhite: '#d9fbc8',
+  },
+  light: {
+    background: '#f8f2e9', foreground: '#2b2520', cursor: '#c2613f', cursorAccent: '#f8f2e9',
+    selectionBackground: 'rgba(194,97,63,0.22)', selectionInactiveBackground: 'rgba(194,97,63,0.45)',
+    black: '#1a1612', red: '#b4463a', green: '#3f7a4e', yellow: '#8a5a12', blue: '#2f6497', magenta: '#7d4a96', cyan: '#2a7a76', white: '#5f574e',
+    brightBlack: '#6f665c', brightRed: '#9a3a2f', brightGreen: '#2f6b3e', brightYellow: '#74490a', brightBlue: '#24527d', brightMagenta: '#643a7a', brightCyan: '#1f6461', brightWhite: '#1a1612',
+  },
 };
+const isLight = () => document.documentElement.dataset.theme === 'light';
+const isSlate = () => document.documentElement.dataset.skin === 'dataslate';
+const look = () => (isSlate() ? 'dataslate' : isLight() ? 'light' : 'dark');
+const termTheme = () => TERM_THEMES[look()];
+// window background, title bar and its button colour for each look
+const WINDOW = { dark: ['#161412', '#1b1816', '#bdb4aa'], light: ['#f8f2e9', '#f3e9dc', '#5c544b'], dataslate: ['#0b0f0a', '#0f150e', '#a6dc90'] };
+const monoFont = () => getComputedStyle(document.documentElement).getPropertyValue('--mono').trim();
+const TERM_FONT_SIZE = 13.5;
+// xterm measures its cells once from the font it is given, so the font must be loaded before a terminal uses it
+const monoReady = () => document.fonts.load(`${TERM_FONT_SIZE}px ${monoFont()}`).catch(() => {});
 
-async function openTerm({ cwd, kind = 'claude', args = [], title }) {
+async function openTerm({ cwd, kind = 'claude', args = [], title, replace }) {
   if (!cwd) return toast('Pick a project first.');
+  // a new Claude session gets an id we choose, so it can switch to the conversation view later
+  let sessionId = args[0] === '--resume' ? args[1] : null;
+  if (kind === 'claude' && !sessionId && !args.some(a => a === '--continue' || a === '/login')) {
+    sessionId = crypto.randomUUID();
+    args = ['--session-id', sessionId, ...args];
+  }
   const el = document.createElement('div');
   el.className = 'term';
+  const body = document.createElement('div');
+  body.className = 'term-body';
+  const t = { type: 'term', el, cwd, sessionId, exited: false, title: title || (kind === 'shell' ? `Shell · ${nameOf(cwd)}` : nameOf(cwd)) };
+  if (kind === 'claude') el.append(t.head = sessionHead(t));
+  el.append(body);
   $('terms').appendChild(el);
   $('terms').hidden = false;
+  await monoReady();
   const term = new Terminal({
-    theme: THEME, fontFamily: '"Geist Mono", "Cascadia Mono", "DejaVu Sans Mono", monospace', fontSize: 13.5,
+    theme: termTheme(), fontFamily: monoFont(), fontSize: TERM_FONT_SIZE,
     lineHeight: 1.25, cursorBlink: true, cursorStyle: 'bar', allowProposedApi: true, scrollback: 10000, macOptionIsMeta: true,
   });
   const fit = new FitAddon.FitAddon();
@@ -234,7 +272,7 @@ async function openTerm({ cwd, kind = 'claude', args = [], title }) {
   term.loadAddon(new WebLinksAddon.WebLinksAddon());
   const search = new SearchAddon.SearchAddon();
   term.loadAddon(search);
-  term.open(el);
+  term.open(body);
   fit.fit();
 
   let id;
@@ -242,11 +280,12 @@ async function openTerm({ cwd, kind = 'claude', args = [], title }) {
     id = await deck.spawn({ cwd, kind, args, cols: term.cols, rows: term.rows });
   } catch (err) {
     term.dispose(); el.remove();
-    show(view.type === 'term' ? { type: 'home' } : view);
+    show(view.type === 'term' && terms.has(view.id) ? view : { type: 'home' });
     return toast(errText(err));
   }
-  const t = { term, fit, search, el, cwd, exited: false, title: title || (kind === 'shell' ? `Shell · ${nameOf(cwd)}` : nameOf(cwd)) };
-  terms.set(id, t);
+  Object.assign(t, { term, fit, search });
+  el.dataset.id = id;
+  register(id, t, replace);
   search.onDidChangeResults(({ resultIndex, resultCount }) => {
     if (activeTerm() === t) $('findCount').textContent = resultCount ? `${resultIndex + 1}/${resultCount}` : 'No results';
   });
@@ -286,7 +325,7 @@ async function openTerm({ cwd, kind = 'claude', args = [], title }) {
     if (pick === 'paste') { const txt = await deck.readClip(); if (txt) term.paste(txt); }
     term.focus();
   });
-  new ResizeObserver(() => { if (!el.hidden) fit.fit(); }).observe(el);
+  new ResizeObserver(() => { if (!el.hidden) fit.fit(); }).observe(body);
 
   show({ type: 'term', id });
 }
@@ -303,23 +342,238 @@ deck.onExit((id, code) => {
 function closeTerm(id) {
   const t = terms.get(id);
   if (!t) return;
-  if (!t.exited) deck.kill(id);
-  t.term.dispose(); t.el.remove(); terms.delete(id);
+  endSession(id, t);
+  terms.delete(id);
   if (view.type === 'term' && view.id === id) {
     const last = [...terms.keys()].pop();
     show(last ? { type: 'term', id: last } : projectOf(t.cwd) ? { type: 'project', path: t.cwd } : { type: 'home' });
   } else renderTabs();
 }
 
+// ---------- sessions: shared by terminals and conversations ----------
+// Put a new session where an old one was, so switching views keeps the tab in place
+function register(id, t, replaceId) {
+  const old = replaceId != null ? terms.get(replaceId) : null;
+  if (!old) return terms.set(id, t);
+  const entries = [...terms].map(([k, v]) => (k === replaceId ? [id, t] : [k, v]));
+  terms.clear();
+  for (const [k, v] of entries) terms.set(k, v);
+  endSession(replaceId, old);
+}
+function endSession(id, t) {
+  if (t.type === 'convo') { if (!t.exited) deck.chatClose(id); }
+  else { if (!t.exited) deck.kill(id); t.term.dispose(); }
+  t.el.remove();
+}
+const STATUS = { working: 'Working', needs: 'Needs you', done: 'Done' };
+function sessionHead(t) {
+  const head = document.createElement('div');
+  head.className = 'sess-head';
+  head.innerHTML = `<b class="sess-title"></b><span class="sess-where mono"></span><span class="sess-status"></span><span class="grow"></span>
+    <div class="segmented" role="group" aria-label="View"><button data-view="convo">Conversation</button><button data-view="term">Terminal</button></div>`;
+  deck.gitBranch(t.cwd).then(b => { t.branch = b; paintHead(t); });
+  return head;
+}
+function paintHead(t) {
+  if (!t.head) return;
+  t.head.querySelector('.sess-title').textContent = t.title;
+  t.head.querySelector('.sess-where').textContent = nameOf(t.cwd) + (t.branch ? ` · ${t.branch}` : '');
+  const st = t.head.querySelector('.sess-status');
+  st.textContent = t.exited ? 'Ended' : STATUS[t.status] || '';
+  st.className = `sess-status ${t.exited ? '' : `s-${t.status}`}`;
+  for (const b of t.head.querySelectorAll('[data-view]')) b.setAttribute('aria-pressed', b.dataset.view === t.type);
+}
+// The same Claude session, ended in one view and resumed in the other
+async function switchView(id, to) {
+  const t = terms.get(id);
+  if (!t || t.type === to) return;
+  if (!t.sessionId) return toast('This session can switch once Claude has answered.');
+  if (t.type === 'convo' && (t.status === 'working' || t.status === 'needs')) return toast('Wait until Claude is done, or press Stop, then switch.');
+  // end this one first, so two processes never write the same session
+  if (!t.exited) { if (t.type === 'convo') deck.chatClose(id); else deck.kill(id); t.exited = true; }
+  const opts = { cwd: t.cwd, title: t.title, replace: id };
+  await (to === 'term' ? openTerm({ ...opts, args: ['--resume', t.sessionId] }) : openConvo({ ...opts, resume: t.sessionId }));
+}
+
+// ---------- conversation view ----------
+// Model and tool text is untrusted (a web page can put words in it): everything is escaped, and markdown may not carry raw HTML
+// and only web links stay links: they open in the browser (target=_blank goes to the window-open handler)
+const md = new marked.Marked({ renderer: {
+  html: ({ text }) => esc(text),
+  link({ href, title, tokens }) {
+    const text = this.parser.parseInline(tokens);
+    return /^https?:\/\//i.test(href) ? `<a href="${esc(href)}" target="_blank" rel="noreferrer"${title ? ` title="${esc(title)}"` : ''}>${text}</a>` : text;
+  },
+} });
+async function openConvo({ cwd, prompt = '', resume, cont, title, replace }) {
+  if (!cwd) return toast('Pick a project first.');
+  let id;
+  try { id = await deck.chatStart({ cwd, prompt, resume, cont }); } catch (err) { return toast(errText(err)); }
+  const el = document.createElement('div');
+  el.className = 'term convo';
+  el.dataset.id = id;
+  const t = { type: 'convo', el, cwd, exited: false, sessionId: resume || null, status: prompt ? 'working' : '', cards: new Map(),
+    title: title || (prompt ? prompt.slice(0, 40) : nameOf(cwd)) };
+  el.append(t.head = sessionHead(t));
+  el.insertAdjacentHTML('beforeend', `<div class="chat-scroll"><div class="chat-log" role="log" aria-label="Conversation"><div class="chat-history"></div><div class="chat-live"></div></div></div>
+    <form class="composer slim chat-composer">
+      <textarea rows="1" placeholder="Reply to Claude…" aria-label="Reply to Claude" spellcheck="true"></textarea>
+      <div class="composer-row"><span class="kbd-hint">Enter to send · Shift+Enter for a new line · slash commands like /login work in the Terminal view</span>
+        <button type="button" class="ghost-btn stop" hidden>Stop</button>
+        <button class="send" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>
+    </form>`);
+  t.scroll = el.querySelector('.chat-scroll');
+  t.live = el.querySelector('.chat-live');
+  t.input = el.querySelector('textarea');
+  t.stop = el.querySelector('.stop');
+  t.stop.onclick = () => deck.chatStop(id);
+  wireComposer(el.querySelector('form'), text => {
+    if (!text || t.exited) return false;
+    addItem(t, { kind: 'user', text }, t.live, true);
+    deck.chatSend(id, text);
+    setStatus(t, 'working');
+  });
+  $('terms').appendChild(el);
+  register(id, t, replace);
+  if (resume) deck.chatHistory(resume).then(items => { for (const it of items) addItem(t, it, el.querySelector('.chat-history'), true); toBottom(t, true); });
+  if (prompt) addItem(t, { kind: 'user', text: prompt }, t.live, true);
+  setStatus(t, t.status);
+  show({ type: 'term', id });
+}
+function setStatus(t, status) {
+  t.status = status;
+  if (t.stop) t.stop.hidden = t.exited || !(status === 'working' || status === 'needs');
+  renderTabs();
+}
+const nearBottom = t => t.scroll.scrollHeight - t.scroll.scrollTop - t.scroll.clientHeight < 80;
+const toBottom = (t, force) => { if (force || t.stick) t.scroll.scrollTop = t.scroll.scrollHeight; };
+const diffLines = (text, cls, sign) => {
+  const lines = String(text).split('\n');
+  return lines.slice(0, 12).map(l => `<div class="${cls}">${sign} ${esc(l)}</div>`).join('') + (lines.length > 12 ? `<div class="dim">  … ${lines.length - 12} more lines</div>` : '');
+};
+// mine: shown because the person typed it here or it is from the saved history; live echoes of their own messages are skipped
+function addItem(t, it, into = t.live, mine = false) {
+  t.stick = nearBottom(t);
+  const add = html => into.insertAdjacentHTML('beforeend', html);
+  switch (it.kind) {
+    case 'init': t.sessionId = it.sessionId; break;
+    case 'user': if (mine) add(`<div class="msg-user">${esc(it.text)}</div>`); break;
+    case 'text': add(`<div class="msg-claude doc-lite">${md.parse(it.text)}</div>`); break;
+    case 'tool': {
+      const diff = it.removed != null ? `<div class="diff mono">${diffLines(it.removed, 'del', '−')}${diffLines(it.added, 'add', '+')}</div>` : '';
+      add(`<div class="tool"><div class="tool-head"><span class="tool-state" aria-hidden="true"></span><span class="dim">${esc(it.label)}</span>
+        <b class="mono">${esc(it.detail || '')}</b>${it.note ? `<span class="dim">${esc(it.note)}</span>` : ''}<span class="grow"></span><span class="tool-out"></span></div>${diff}</div>`);
+      t.cards.set(it.id, { el: into.lastElementChild, name: it.name });
+      break;
+    }
+    case 'result': {
+      const c = t.cards.get(it.id);
+      if (!c) break;
+      c.el.classList.add(it.error ? 'err' : 'ok');
+      const first = it.text.split('\n').find(l => l.trim()) || '';
+      c.el.querySelector('.tool-out').textContent = it.error ? first.slice(0, 120) : c.name === 'Bash' ? first.slice(0, 120) : '';
+      if (it.text.trim() && !['Read', 'Edit', 'Write', 'MultiEdit'].includes(c.name)) {
+        c.el.insertAdjacentHTML('beforeend', `<details><summary>Output</summary><pre class="mono">${esc(it.text)}</pre></details>`);
+      }
+      break;
+    }
+    case 'done':
+      if (it.error && it.text) add(`<div class="msg-error">${esc(it.text)}</div>`);
+      setStatus(t, it.error ? '' : 'done');
+      break;
+    case 'error': add(`<div class="msg-error">${esc(it.text)}</div>`); break;
+  }
+  toBottom(t);
+}
+deck.onChatItems((id, items) => { const t = terms.get(id); if (t?.type === 'convo') for (const it of items) addItem(t, it); });
+deck.onChatAsk((id, ask, s, tool) => {
+  const t = terms.get(id);
+  if (!t) return;
+  t.stick = nearBottom(t);
+  t.live.insertAdjacentHTML('beforeend', `<div class="ask" data-ask="${Number(ask)}"><span class="ask-label">Needs you</span>
+    <div>Claude wants to: <span class="dim">${esc(s.label)}</span> <code>${esc(s.detail || tool)}</code></div>
+    <div class="ask-actions"><button class="primary-btn" data-answer="allow">Allow</button><button class="ghost-btn" data-answer="always">Always allow</button><button class="ghost-btn" data-answer="deny">Deny</button></div></div>`);
+  toBottom(t);
+  setStatus(t, 'needs');
+  if (view.type !== 'term' || view.id !== id) toast(`${t.title} needs you`);
+});
+function answer(id, card, choice) {
+  const t = terms.get(id);
+  if (!t || !card) return;
+  deck.chatAnswer(id, Number(card.dataset.ask), choice);
+  card.querySelector('.ask-actions').outerHTML = `<div class="dim">${choice === 'deny' ? 'Denied' : choice === 'always' ? 'Always allowed' : 'Allowed'}</div>`;
+  card.classList.add('answered');
+  if (!t.live.querySelector('.ask:not(.answered)')) setStatus(t, 'working');
+  t.input.focus();
+}
+// Claude's multiple-choice questions: one group per question, radio or checkboxes, and an Other box
+deck.onChatQuestion((id, ask, questions) => {
+  const t = terms.get(id);
+  if (!t) return;
+  t.stick = nearBottom(t);
+  const groups = questions.map((q, i) => {
+    const type = q.multiSelect ? 'checkbox' : 'radio', name = `q${Number(ask)}-${i}`;
+    const opts = q.options.map(o => `<label class="choice"><input type="${type}" name="${name}" value="${esc(o.label)}"><span><b>${esc(o.label)}</b>${o.description ? `<small>${esc(o.description)}</small>` : ''}</span></label>`).join('');
+    return `<fieldset data-q="${i}"><legend>${q.header ? `<span class="q-chip">${esc(q.header)}</span>` : ''}${esc(q.question)}</legend>${opts}
+      <label class="choice other"><input type="${type}" name="${name}" value=""><span><b>Other</b><input type="text" class="other-text" placeholder="Type your own answer" aria-label="Other answer"></span></label></fieldset>`;
+  }).join('');
+  t.live.insertAdjacentHTML('beforeend', `<form class="ask ask-q" data-ask="${Number(ask)}"><span class="ask-label">Claude has ${questions.length > 1 ? 'some questions' : 'a question'}</span>${groups}
+    <div class="ask-actions"><button class="primary-btn">Send answers</button><button type="button" class="ghost-btn" data-skip>Skip</button></div></form>`);
+  const form = t.live.lastElementChild;
+  // typing in Other picks it
+  form.addEventListener('input', e => { if (e.target.classList.contains('other-text') && e.target.value.trim()) e.target.closest('.choice').querySelector('input').checked = true; });
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const answers = {};
+    questions.forEach((q, i) => {
+      const picked = [...form.querySelectorAll(`fieldset[data-q="${i}"] .choice`)].filter(c => c.querySelector('input').checked)
+        .map(c => (c.classList.contains('other') ? c.querySelector('.other-text').value.trim() : c.querySelector('input').value)).filter(Boolean);
+      if (picked.length) answers[q.question] = picked.join(', ');
+    });
+    if (!Object.keys(answers).length) return toast('Pick an answer, or press Skip.');
+    finishQuestion(id, form, answers);
+  });
+  form.querySelector('[data-skip]').onclick = () => finishQuestion(id, form, null);
+  toBottom(t);
+  setStatus(t, 'needs');
+  if (view.type !== 'term' || view.id !== id) toast(`${t.title} has a question for you`);
+});
+function finishQuestion(id, form, answers) {
+  const t = terms.get(id);
+  deck.chatReply(id, Number(form.dataset.ask), answers);
+  form.querySelectorAll('input, button').forEach(x => (x.disabled = true));
+  form.querySelector('.ask-actions').outerHTML = `<div class="dim">${answers ? esc(Object.values(answers).join(' · ')) : 'Skipped'}</div>`;
+  form.classList.add('answered');
+  if (t && !t.live.querySelector('.ask:not(.answered)')) setStatus(t, 'working');
+  t?.input.focus();
+}
+deck.onChatUnask((id, ask) => {
+  const card = terms.get(id)?.live.querySelector(`.ask[data-ask="${Number(ask)}"]`);
+  if (card && !card.classList.contains('answered')) { card.querySelector('.ask-actions').outerHTML = '<div class="dim">Cancelled</div>'; card.classList.add('answered'); }
+});
+deck.onChatExit(id => {
+  const t = terms.get(id);
+  if (!t) return;
+  t.exited = true;
+  t.input.disabled = true;
+  t.input.placeholder = 'This session has ended. Switch to Terminal or close the tab.';
+  setStatus(t, '');
+  renderSidebar();
+});
+
 // ---------- find ----------
 // overview ruler colours must be #RRGGBB
-const FIND = { decorations: { matchBackground: '#3a3a3a', matchOverviewRuler: '#5c5c5c', activeMatchBackground: '#d97757', activeMatchColorOverviewRuler: '#d97757' } };
-const activeTerm = () => (view.type === 'term' ? terms.get(view.id) : null);
+const findOpts = () => (isSlate()
+  ? { decorations: { matchBackground: '#273a24', matchOverviewRuler: '#79ad68', activeMatchBackground: '#c9a24a', activeMatchColorOverviewRuler: '#c9a24a' } }
+  : isLight()
+  ? { decorations: { matchBackground: '#e8dccb', matchOverviewRuler: '#6f665c', activeMatchBackground: '#c2613f', activeMatchColorOverviewRuler: '#c2613f' } }
+  : { decorations: { matchBackground: '#4a3f36', matchOverviewRuler: '#8f867c', activeMatchBackground: '#d97757', activeMatchColorOverviewRuler: '#d97757' } });
+const activeTerm = () => { const t = view.type === 'term' ? terms.get(view.id) : null; return t?.term ? t : null; };
 function find(back, incremental = false) {
   const t = activeTerm(), q = $('findInput').value;
   if (!t) return;
   if (!q) { t.search.clearDecorations(); $('findCount').textContent = ''; return; }
-  t.search[back ? 'findPrevious' : 'findNext'](q, { ...FIND, incremental });
+  t.search[back ? 'findPrevious' : 'findNext'](q, { ...findOpts(), incremental });
 }
 function openFind() {
   if (!activeTerm()) return;
@@ -343,7 +597,7 @@ $('findNext').onclick = () => find(false);
 $('findClose').onclick = () => { const t = activeTerm(); closeFind(); t?.term.focus(); };
 
 // ---------- composer ----------
-function wireComposer(form, cwdFn) {
+function wireComposer(form, submit) {
   const ta = form.querySelector('textarea');
   const grow = () => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; };
   ta.addEventListener('input', grow);
@@ -351,18 +605,21 @@ function wireComposer(form, cwdFn) {
   form.addEventListener('submit', e => {
     e.preventDefault();
     const prompt = ta.value.trim();
-    openTerm({ cwd: cwdFn(), args: prompt ? [prompt] : [] });
+    if (submit(prompt) === false) return;
     ta.value = ''; grow();
   });
 }
-wireComposer($('homeComposer'), () => $('homeProject').value);
-wireComposer($('projectComposer'), () => view.path);
+wireComposer($('homeComposer'), prompt => { openConvo({ cwd: $('homeProject').value, prompt }); });
+wireComposer($('projectComposer'), prompt => { openConvo({ cwd: view.path, prompt }); });
 
 // ---------- events ----------
 document.addEventListener('click', async e => {
-  const el = e.target.closest('[data-close],[data-term],[data-home],[data-project],[data-resume],[data-ptab],[data-act],[data-quick]');
+  const el = e.target.closest('[data-close],[data-term],[data-home],[data-project],[data-resume],[data-ptab],[data-act],[data-quick],[data-view],[data-answer]');
   if (!el) return;
   const d = el.dataset;
+  const sid = Number(el.closest('.term')?.dataset.id);
+  if (d.view) return switchView(sid, d.view);
+  if (d.answer) return answer(sid, el.closest('.ask'), d.answer);
   if (d.close) { e.stopPropagation(); return closeTerm(Number(d.close)); }
   if (d.term) return show({ type: 'term', id: Number(d.term) });
   if ('home' in d) return show({ type: 'home' });
@@ -370,25 +627,25 @@ document.addEventListener('click', async e => {
   if (d.resume) {
     const cwd = d.cwd || $('homeProject').value;
     const s = recent.find(r => r.id === d.resume);
-    return openTerm({ cwd, args: ['--resume', d.resume], title: s?.title?.slice(0, 40) || el.querySelector('.title')?.textContent.slice(0, 40) });
+    return openConvo({ cwd, resume: d.resume, title: s?.title?.slice(0, 40) || el.querySelector('.title')?.textContent.slice(0, 40) });
   }
   if (d.ptab) { projectTab = d.ptab; return renderProject(); }
   if (d.act) {
     const cwd = view.path;
-    if (d.act === 'new') return openTerm({ cwd });
-    if (d.act === 'continue') return openTerm({ cwd, args: ['--continue'] });
+    if (d.act === 'new') return openConvo({ cwd });
+    if (d.act === 'continue') return openConvo({ cwd, cont: true });
     if (d.act === 'shell') return openTerm({ cwd, kind: 'shell' });
     if (d.act === 'open') return deck.openFolder(cwd);
     if (d.act === 'rea') {
       const target = await deck.pickTarget();
-      if (target) openTerm({ cwd, args: [`Use REA to reverse engineer ${target}: explain how it works and show the evidence.`], title: `REA · ${nameOf(target)}` });
+      if (target) openConvo({ cwd, prompt: `Use REA to reverse engineer ${target}: explain how it works and show the evidence.`, title: `REA · ${nameOf(target)}` });
       return;
     }
     if (d.act === 'unpin') { await deck.unpin(cwd); return load(); }
   }
   if (d.quick) {
     const cwd = $('homeProject').value;
-    if (d.quick === 'continue') return openTerm({ cwd, args: ['--continue'] });
+    if (d.quick === 'continue') return openConvo({ cwd, cont: true });
     if (d.quick === 'shell') return openTerm({ cwd, kind: 'shell' });
     if (d.quick === 'folder') return addFolder();
     if (d.quick === 'rea') return openTerm({ cwd, kind: 'rea-setup', title: 'REA setup' });
@@ -462,6 +719,61 @@ $('previewBtn').onclick = () => togglePreview();
 $('previewClose').onclick = () => togglePreview(false);
 try { togglePreview(localStorage.preview === '1'); } catch { togglePreview(false); }
 
+// ---------- look: theme, font, sidebar ----------
+const store = (k, v) => { try { localStorage[k] = v; } catch { /* storage unavailable */ } };
+const stored = k => { try { return localStorage[k] || ''; } catch { return ''; } };
+function setTheme(theme) {
+  const light = theme === 'light';
+  document.documentElement.dataset.theme = light ? 'light' : 'dark';
+  $('themeDark').setAttribute('aria-pressed', !light);
+  $('themeLight').setAttribute('aria-pressed', light);
+  store('theme', light ? 'light' : 'dark');
+  applyLook();
+}
+async function setFont(font) {
+  if (!['poodle', 'editorial', 'mechanicus'].includes(font)) font = 'poodle';
+  document.documentElement.dataset.font = font;
+  $('fontSel').value = font;
+  store('font', font);
+  await refreshTermFont();
+}
+function setSkin(skin) {
+  if (skin !== 'dataslate') skin = 'inarch';
+  document.documentElement.dataset.skin = skin;
+  $('skinSel').value = skin;
+  $('modeRow').hidden = $('fontRow').hidden = skin === 'dataslate'; // Dataslate has its own colours and fonts
+  store('skin', skin);
+  applyLook();
+  refreshTermFont();
+}
+function applyLook() {
+  for (const t of terms.values()) if (t.term) t.term.options.theme = termTheme();
+  const [bg, chrome, symbol] = WINDOW[look()];
+  deck.setTheme({ bg, chrome, symbol });
+}
+async function refreshTermFont() {
+  await monoReady();
+  for (const t of terms.values()) if (t.term) { t.term.options.fontFamily = monoFont(); if (!t.el.hidden) t.fit.fit(); }
+}
+function setSidebar(open) {
+  document.body.classList.toggle('side-collapsed', !open);
+  const label = open ? 'Collapse sidebar' : 'Expand sidebar';
+  $('sideBtn').title = label; $('sideBtn').setAttribute('aria-label', label);
+  $('sideBtn').setAttribute('aria-expanded', open);
+  store('sidebar', open ? '' : 'collapsed');
+}
+$('themeDark').onclick = () => setTheme('dark');
+$('themeLight').onclick = () => setTheme('light');
+$('settingsBtn').onclick = () => $('settingsDialog').showModal();
+$('settingsClose').onclick = () => $('settingsDialog').close();
+$('fontSel').onchange = e => setFont(e.target.value);
+$('skinSel').onchange = e => setSkin(e.target.value);
+$('sideBtn').onclick = () => setSidebar(document.body.classList.contains('side-collapsed'));
+setSkin(stored('skin'));
+setTheme(stored('theme'));
+setFont(stored('font'));
+setSidebar(stored('sidebar') !== 'collapsed');
+
 // ---------- updates ----------
 const updateLabel = s => ($('updateBtn').querySelector('span').textContent = s);
 function updateProgress(step, pct) {
@@ -483,7 +795,7 @@ $('updateBtn').onclick = async () => {
     await deck.updateInstall();
   } catch (err) {
     toast(errText(err));
-  } finally { btn.disabled = false; updateLabel('Updates'); updateProgress('', null); }
+  } finally { btn.disabled = false; updateLabel('Check for updates'); updateProgress('', null); }
 };
 
 // ---------- new GitHub repos ----------
@@ -549,7 +861,7 @@ async function addonRefresh() {
   $('addonMain').hidden = isMain;
   $('addonPush').disabled = !!main && !isMain;
 }
-$('addonBtn').onclick = () => { $('addonDialog').showModal(); $('addonStatus').textContent = 'Checking GitHub…'; addonRefresh(); };
+$('addonBtn').onclick = () => { $('settingsDialog').close(); $('addonDialog').showModal(); $('addonStatus').textContent = 'Checking GitHub…'; addonRefresh(); };
 $('addonClose').onclick = () => $('addonDialog').close();
 $('addonMain').onclick = () => {
   const other = addonState?.main;
@@ -606,4 +918,4 @@ document.addEventListener('keydown', e => {
 load().then(() => { show({ type: 'home' }); checkGithub(); });
 if (cachedUsage()) renderUsage(cachedUsage());
 loadUsage(); loadProfiles();
-deck.version().then(v => ($('version').textContent = v));
+deck.version().then(v => ($('version').textContent = $('settingsVersion').textContent = v));

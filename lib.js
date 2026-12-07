@@ -151,4 +151,49 @@ async function recentSessions(claudeDir, limit = 6) {
   })));
 }
 
-module.exports = { findClaude, listProjects, sessions, recentSessions, titleOf, cwdOf, missingRepos };
+// ---------- conversation view ----------
+// Turns one Agent SDK message (or one transcript line) into the small items the conversation view draws.
+// Kinds: user, text, tool, result, ask-free status (init, done) and error. Text from the model and tools is untrusted: the renderer escapes it.
+const blockText = c => (typeof c === 'string' ? c : Array.isArray(c) ? c.filter(b => b?.type === 'text').map(b => b.text).join('\n') : '');
+function chatItems(m) {
+  if (!m || typeof m !== 'object') return [];
+  if (m.type === 'system' && m.subtype === 'init') return [{ kind: 'init', sessionId: m.session_id, model: m.model }];
+  if (m.type === 'result') {
+    const error = m.subtype !== 'success' || !!m.is_error; // a usage limit can arrive as a "success" with is_error
+    return [{ kind: 'done', error, text: error ? String(m.result || m.errors?.join('\n') || '') : '' }];
+  }
+  if (m.parent_tool_use_id || m.isSidechain || m.isMeta) return []; // a helper agent's own steps, or text Claude Code injects
+  const content = m.message?.content;
+  if (m.type === 'assistant' && Array.isArray(content)) {
+    return content.flatMap(b => (b.type === 'text' && b.text.trim() ? [{ kind: 'text', text: b.text }]
+      : b.type === 'tool_use' ? [{ kind: 'tool', id: b.id, ...toolSummary(b.name, b.input || {}) }] : []));
+  }
+  if (m.type === 'user') {
+    if (Array.isArray(content) && content.some(b => b?.type === 'tool_result')) {
+      return content.filter(b => b?.type === 'tool_result').map(b => ({ kind: 'result', id: b.tool_use_id, error: !!b.is_error, text: blockText(b.content).slice(0, 4000) }));
+    }
+    const text = blockText(content).trim();
+    // slash-command and hook wrappers start with a tag; they are not something the person typed
+    return text && !text.startsWith('<') ? [{ kind: 'user', text }] : [];
+  }
+  return [];
+}
+const short = (s, n = 200) => { s = String(s ?? ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+function toolSummary(name, input) {
+  const file = input.file_path || input.notebook_path || input.path;
+  switch (name) {
+    case 'Bash': return { name, label: 'Ran', detail: short(input.command, 400) };
+    case 'Edit': return { name, label: 'Edited', detail: file, removed: short(input.old_string, 1500), added: short(input.new_string, 1500) };
+    case 'MultiEdit': return { name, label: 'Edited', detail: file, note: `${input.edits?.length || 0} changes` };
+    case 'Write': return { name, label: 'Wrote', detail: file, note: `${String(input.content ?? '').split('\n').length} lines` };
+    case 'Read': return { name, label: 'Read', detail: file };
+    case 'Glob': case 'Grep': return { name, label: 'Searched for', detail: short(input.pattern) };
+    case 'WebFetch': return { name, label: 'Opened', detail: short(input.url) };
+    case 'WebSearch': return { name, label: 'Searched the web for', detail: short(input.query) };
+    case 'TodoWrite': return { name, label: 'Updated the plan', detail: '' };
+    case 'Task': case 'Agent': return { name, label: 'Asked a helper to', detail: short(input.description || input.prompt) };
+    default: return { name, label: name.replace(/^mcp__/, '').replace(/__/g, ' · '), detail: short(JSON.stringify(input), 300) };
+  }
+}
+
+module.exports = { findClaude, listProjects, sessions, recentSessions, titleOf, cwdOf, missingRepos, chatItems, toolSummary };

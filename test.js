@@ -84,6 +84,20 @@ const addons = require('./addons');
   assert.strictEqual(fs.readFileSync(path.join(b, '.claude', 'CLAUDE.md'), 'utf8'), '# rules');
   assert.strictEqual(addons.readJson(path.join(tmp, 'backup', 'settings.json')).theme, 'light', 'backed up first');
 
+  // people.json roams with home paths swapped, replaces this computer's copy after a backup, and is skipped when the repo has none
+  const pa = path.join(a, 'people.json'), pb = path.join(b, 'people.json');
+  addons.writeJson(pa, { '': { pins: [path.join(a, 'x')], githubFolder: path.join(a, 'github', 'me') }, Tara: { pins: [], ignored: ['o/r'] } });
+  addons.writeJson(pb, { '': { pins: ['old'] } });
+  addons.exportAddons(repo, { home: a, platform: 'test', people: pa });
+  assert.ok(!fs.readFileSync(path.join(repo, 'people.json'), 'utf8').includes(a.replace(/\\/g, '\\\\')), 'no home path in the repo');
+  addons.importAddons(repo, { home: b, platform: 'test', backup: path.join(tmp, 'backup'), people: pb });
+  assert.deepStrictEqual(addons.readJson(pb), { '': { pins: [path.join(b, 'x')], githubFolder: path.join(b, 'github', 'me') }, Tara: { pins: [], ignored: ['o/r'] } });
+  assert.deepStrictEqual(addons.readJson(path.join(tmp, 'backup', 'people.json')), { '': { pins: ['old'] } }, 'old people backed up');
+  addons.exportAddons(repo, { home: a, platform: 'test' });
+  addons.writeJson(pb, { keep: 1 });
+  addons.importAddons(repo, { home: b, platform: 'test', backup: path.join(tmp, 'backup'), people: pb });
+  assert.deepStrictEqual(addons.readJson(pb), { keep: 1 }, 'a push without people leaves this computer\'s alone');
+
   // a computer that never had the server gets placeholders, and a different OS gets no hooks or MCP servers
   fs.rmSync(path.join(b, '.claude.json'));
   assert.deepStrictEqual(addons.importAddons(repo, { home: b, platform: 'test', backup: path.join(tmp, 'backup') }).needSecrets, ['srv']);
@@ -111,5 +125,23 @@ const addons = require('./addons');
   assert.ok(!saysLook([u('look'), u('fix the bug')].join('\n')), 'only the latest prompt counts');
   assert.ok(!saysLook(u('it looks wrong')), 'whole word only');
   assert.ok(!saysLook(''));
+
+  // conversation view: SDK messages become the items the renderer draws
+  const asst = content => ({ type: 'assistant', parent_tool_use_id: null, message: { content } });
+  assert.deepStrictEqual(lib.chatItems({ type: 'system', subtype: 'init', session_id: 'abc', model: 'm' }), [{ kind: 'init', sessionId: 'abc', model: 'm' }]);
+  assert.deepStrictEqual(lib.chatItems(asst([{ type: 'thinking', thinking: '' }, { type: 'text', text: 'Done.' }])), [{ kind: 'text', text: 'Done.' }]);
+  const [edit] = lib.chatItems(asst([{ type: 'tool_use', id: 't1', name: 'Edit', input: { file_path: 'a.css', old_string: 'x', new_string: 'y' } }]));
+  assert.deepStrictEqual(edit, { kind: 'tool', id: 't1', name: 'Edit', label: 'Edited', detail: 'a.css', removed: 'x', added: 'y' });
+  assert.deepStrictEqual(lib.chatItems({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', is_error: true, content: [{ type: 'text', text: 'no such file' }] }] } }),
+    [{ kind: 'result', id: 't1', error: true, text: 'no such file' }]);
+  assert.deepStrictEqual(lib.chatItems({ type: 'user', message: { content: 'fix it' } }), [{ kind: 'user', text: 'fix it' }]);
+  assert.deepStrictEqual(lib.chatItems({ type: 'user', message: { content: '<command-name>/init</command-name>' } }), [], 'command wrappers are not typed text');
+  assert.deepStrictEqual(lib.chatItems({ ...asst([{ type: 'text', text: 'sub' }]), parent_tool_use_id: 't9' }), [], 'a helper agent\'s own steps stay inside its card');
+  assert.deepStrictEqual(lib.chatItems({ type: 'result', subtype: 'success', result: 'Done.' }), [{ kind: 'done', error: false, text: '' }]);
+  assert.strictEqual(lib.chatItems({ type: 'result', subtype: 'error_during_execution' })[0].text, '', 'a stopped turn shows no error code');
+  assert.deepStrictEqual(lib.chatItems({ type: 'result', subtype: 'success', is_error: true, result: 'Usage limit reached' }), [{ kind: 'done', error: true, text: 'Usage limit reached' }]);
+  assert.deepStrictEqual(lib.chatItems(null), []);
+  assert.strictEqual(lib.toolSummary('mcp__inarch-screen__screenshot', {}).label, 'inarch-screen · screenshot');
+  assert.ok(lib.toolSummary('Bash', { command: 'x'.repeat(900) }).detail.length <= 400);
   console.log('ok');
 })().catch(e => { console.error(e); process.exit(1); });

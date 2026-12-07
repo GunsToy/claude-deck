@@ -2,7 +2,8 @@
 // ~/.claude and a sync repo folder. Plain Node (no Electron) so test.js can exercise it.
 //
 // Repo layout: settings.json (plugins, marketplaces, plugin options), <platform>.json (hooks and MCP
-// servers, which run OS-specific commands), CLAUDE.md, skills/<name>/, deck.json (the main install).
+// servers, which run OS-specific commands), CLAUDE.md, skills/<name>/, deck.json (the main install),
+// installs/<install id>/ (the same files from each other install, plus install.json, so the main one can see what it lacks).
 const fs = require('fs');
 const path = require('path');
 
@@ -112,4 +113,88 @@ function importAddons(repo, { home, platform, backup, people }) {
   return { skills: skills.length, plugins: Object.keys(shared.enabledPlugins || {}).length, sameOs: !!own, needSecrets };
 }
 
-module.exports = { PLACEHOLDER, stripSecrets, mergeServers, exportAddons, importAddons, readJson, writeJson };
+// what this computer has, for the Installed list
+function installed({ home }) {
+  const claude = path.join(home, '.claude');
+  const s = readJson(path.join(claude, 'settings.json'));
+  return {
+    plugins: Object.entries(s.enabledPlugins || {}).map(([name, on]) => ({ name, on: !!on })),
+    marketplaces: Object.keys(s.extraKnownMarketplaces || {}),
+    skills: skillNames(path.join(claude, 'skills')),
+    mcpServers: Object.keys(readJson(path.join(home, '.claude.json')).mcpServers || {}),
+    hooks: Object.keys(s.hooks || {}),
+  };
+}
+
+// a non-main install's report: its addons in installs/<id>/
+function reportAddons(repo, { id, name, home, platform }) {
+  const dir = path.join(repo, 'installs', id);
+  fs.mkdirSync(dir, { recursive: true });
+  exportAddons(dir, { home, platform });
+  writeJson(path.join(dir, 'install.json'), { name, platform });
+}
+
+const SAFE = /^[\w.@+-]+$/; // a plugin, skill, server or install id: also a folder name, so no path parts
+const reports = (repo, selfId) => {
+  const root = path.join(repo, 'installs');
+  return (fs.existsSync(root) ? fs.readdirSync(root) : []).filter(id => id !== selfId && SAFE.test(id))
+    .map(id => ({ id, dir: path.join(root, id), ...readJson(path.join(root, id, 'install.json')) }));
+};
+
+// plugins, skills and (same OS only) MCP servers that other installs have and this one doesn't
+function missingAddons(repo, { home, platform, selfId }) {
+  const have = installed({ home });
+  const out = new Map();
+  for (const r of reports(repo, selfId)) {
+    const add = (kind, name) => {
+      if (!SAFE.test(name)) return;
+      const k = `${kind}:${name}`;
+      if (!out.has(k)) out.set(k, { key: k, kind, name, install: r.id, from: [] });
+      out.get(k).from.push(r.name || 'another computer');
+    };
+    for (const [n, on] of Object.entries(readJson(path.join(r.dir, 'settings.json')).enabledPlugins || {})) if (on && !have.plugins.some(p => p.name === n)) add('plugin', n);
+    for (const n of skillNames(path.join(r.dir, 'skills'))) if (!have.skills.includes(n)) add('skill', n);
+    if (r.platform === platform) for (const n of Object.keys(readJson(path.join(r.dir, `${platform}.json`)).mcpServers || {})) if (!have.mcpServers.includes(n)) add('mcp', n);
+  }
+  return [...out.values()];
+}
+
+// copy picked addons ({ kind, name, install }) from other installs' reports to this computer, after a backup
+function adoptAddons(repo, picks, { home, platform, backup }) {
+  const claude = path.join(home, '.claude');
+  const settingsFile = path.join(claude, 'settings.json'), claudeJson = path.join(home, '.claude.json');
+  const settings = readJson(settingsFile), local = readJson(claudeJson);
+  fs.mkdirSync(backup, { recursive: true });
+  for (const f of [settingsFile, claudeJson]) copyFile(f, path.join(backup, path.basename(f)));
+  const needSecrets = [];
+  let added = 0;
+  for (const { kind, name, install } of picks) {
+    if (!SAFE.test(name) || !SAFE.test(install)) continue;
+    const dir = path.join(repo, 'installs', install);
+    if (kind === 'plugin') {
+      const theirs = detokenize(readJson(path.join(dir, 'settings.json')), home);
+      if (!theirs.enabledPlugins?.[name]) continue;
+      settings.enabledPlugins = { ...settings.enabledPlugins, [name]: true };
+      const market = name.split('@')[1];
+      if (market && !settings.extraKnownMarketplaces?.[market] && theirs.extraKnownMarketplaces?.[market]) {
+        settings.extraKnownMarketplaces = { ...settings.extraKnownMarketplaces, [market]: theirs.extraKnownMarketplaces[market] };
+      }
+      if (theirs.pluginConfigs?.[name] && !settings.pluginConfigs?.[name]) settings.pluginConfigs = { ...settings.pluginConfigs, [name]: theirs.pluginConfigs[name] };
+    } else if (kind === 'skill') {
+      if (!fs.existsSync(path.join(dir, 'skills', name)) || fs.existsSync(path.join(claude, 'skills', name))) continue;
+      copySkill(path.join(dir, 'skills', name), path.join(claude, 'skills', name));
+    } else if (kind === 'mcp') {
+      const s = detokenize(readJson(path.join(dir, `${platform}.json`)), home).mcpServers?.[name];
+      if (!s || local.mcpServers?.[name]) continue;
+      local.mcpServers = mergeServers({ [name]: s }, local.mcpServers);
+      if (JSON.stringify(s).includes(PLACEHOLDER)) needSecrets.push(name);
+    } else continue;
+    added++;
+  }
+  fs.mkdirSync(claude, { recursive: true });
+  writeJson(settingsFile, settings);
+  if (local.mcpServers) writeJson(claudeJson, local);
+  return { added, needSecrets };
+}
+
+module.exports = { installed, reportAddons, missingAddons, adoptAddons, PLACEHOLDER, stripSecrets, mergeServers, exportAddons, importAddons, readJson, writeJson };

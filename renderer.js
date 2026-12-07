@@ -887,6 +887,52 @@ $('addonPull').onclick = () => {
   });
 };
 
+// ---------- installed addons, and ones the main install is missing ----------
+const KINDS = { plugin: 'Plugins', skill: 'Skills', mcp: 'MCP servers' };
+$('addonListBtn').onclick = async () => {
+  $('settingsDialog').close();
+  $('addonList').innerHTML = '<div class="dim">Loading…</div>';
+  $('addonListDialog').showModal();
+  try {
+    const a = await deck.addonInstalled();
+    const group = (title, items) => `<h3>${title} <span class="dim">${items.length}</span></h3>` +
+      (items.length ? items.map(i => `<div class="gh-row"><span class="grow"><b>${esc(i.name ?? i)}</b>${i.on === false ? '<small>Turned off</small>' : ''}</span></div>`).join('') : '<div class="dim">None</div>');
+    $('addonList').innerHTML = group('Plugins', a.plugins) + group('Skills', a.skills) + group('MCP servers', a.mcpServers) +
+      group('Marketplaces', a.marketplaces) + group('Hooks', a.hooks);
+  } catch (err) { $('addonList').textContent = errText(err); }
+};
+$('addonListClose').onclick = () => $('addonListDialog').close();
+
+let addonMissing = [];
+async function checkAddons() {
+  try { addonMissing = await deck.addonCheck(); } catch { return; } // quiet at startup: Sync… shows the errors
+  if (!addonMissing.length) return;
+  $('addonNewList').innerHTML = Object.entries(KINDS).map(([kind, title]) => {
+    const items = addonMissing.map((m, i) => ({ ...m, i })).filter(m => m.kind === kind);
+    return items.length ? `<h3>${title}</h3>` + items.map(m => `<label class="gh-row"><input type="checkbox" value="${m.i}" checked>
+      <span class="grow"><b>${esc(m.name)}</b><small>On ${esc(m.from.join(', '))}</small></span></label>`).join('') : '';
+  }).join('');
+  $('addonNewDialog').showModal();
+}
+const addonNewPicked = () => [...$('addonNewList').querySelectorAll('input:checked')].map(b => addonMissing[b.value]);
+$('addonNewLater').onclick = () => $('addonNewDialog').close();
+$('addonNewIgnore').onclick = async () => { await deck.addonDismiss(addonMissing.map(m => m.key)); $('addonNewDialog').close(); };
+$('addonNewAdd').onclick = async () => {
+  const picked = addonNewPicked();
+  if (!picked.length) return $('addonNewDialog').close();
+  const buttons = $('addonNewDialog').querySelectorAll('button');
+  buttons.forEach(b => (b.disabled = true));
+  try {
+    const r = await deck.addonAdopt(picked.map(({ kind, name, install }) => ({ kind, name, install })));
+    $('addonNewDialog').close();
+    toast([`Added ${r.added} addon${r.added === 1 ? '' : 's'}. Restart Claude sessions to load them, and push from Settings → Addons to share them.`,
+      r.needSecrets.length && `Add the secrets for ${r.needSecrets.join(', ')} in ~/.claude.json.`].filter(Boolean).join(' '));
+  } catch (err) { toast(errText(err)); }
+  finally { buttons.forEach(b => (b.disabled = false)); }
+};
+// one startup dialog at a time: the addon one waits for the GitHub one
+const afterClose = d => (d.open ? new Promise(r => d.addEventListener('close', r, { once: true })) : null);
+
 async function addFolder() {
   const dir = await deck.pickFolder();
   if (!dir) return;
@@ -915,7 +961,7 @@ document.addEventListener('keydown', e => {
   }
 });
 
-load().then(() => { show({ type: 'home' }); checkGithub(); });
+load().then(() => { show({ type: 'home' }); checkGithub().catch(() => {}).then(() => afterClose($('ghDialog'))).then(checkAddons); });
 if (cachedUsage()) renderUsage(cachedUsage());
 loadUsage(); loadProfiles();
 deck.version().then(v => ($('version').textContent = $('settingsVersion').textContent = v));

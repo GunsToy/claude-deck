@@ -305,7 +305,9 @@ async function commitPush(message) {
   await git(['add', '-A']);
   if (!(await git(['status', '--porcelain']))) return false;
   await git(['commit', '-m', message]);
-  await git(['push', 'origin', 'main']);
+  // another install may have pushed its report meanwhile; each writes its own folder, so a rebase is clean
+  try { await git(['push', 'origin', 'main']); }
+  catch { await git(['pull', '--rebase', 'origin', 'main']); await git(['push', 'origin', 'main']); }
   return true;
 }
 ipcMain.handle('addons:status', () => syncRepo(async ({ login, deck, isMain }) => ({ login, main: deck.main || null, isMain })));
@@ -318,6 +320,28 @@ ipcMain.handle('addons:pull', () => syncRepo(async ({ deck }) => {
   if (!fs.existsSync(path.join(syncDir(), 'settings.json'))) throw new Error('Nothing to pull yet. Push from your main install first.');
   return { ...addons.importAddons(syncDir(), addonOpts()), from: deck.main?.name || null, backup: addonOpts().backup };
 }));
+ipcMain.handle('addons:installed', () => addons.installed(addonOpts()));
+// At startup, on a computer that has used sync: another install reports its addons; the main one gets back what it lacks
+const dismissedFile = () => path.join(app.getPath('userData'), 'addon-dismissed.json');
+ipcMain.handle('addons:check', () => {
+  if (!isDir(path.join(syncDir(), '.git'))) return [];
+  return syncRepo(async ({ deck, isMain }) => {
+    if (!deck.main) return [];
+    if (!isMain) {
+      addons.reportAddons(syncDir(), { id: installId(), name: os.hostname(), ...addonOpts() });
+      await commitPush(`Addons on ${os.hostname()}`);
+      return [];
+    }
+    const dismissed = new Set(addons.readJson(dismissedFile()).keys || []);
+    return addons.missingAddons(syncDir(), { ...addonOpts(), selfId: installId() }).filter(m => !dismissed.has(m.key));
+  });
+});
+ipcMain.handle('addons:adopt', (e, picks) => syncRepo(async () =>
+  ({ ...addons.adoptAddons(syncDir(), Array.isArray(picks) ? picks : [], addonOpts()), backup: addonOpts().backup })));
+ipcMain.handle('addons:dismiss', (e, keys) => {
+  const old = addons.readJson(dismissedFile()).keys || [];
+  addons.writeJson(dismissedFile(), { keys: [...new Set([...old, ...(Array.isArray(keys) ? keys.map(String) : [])])] });
+});
 ipcMain.handle('addons:main', () => syncRepo(async ({ deck }) => {
   addons.writeJson(path.join(syncDir(), 'deck.json'), { ...deck, main: { id: installId(), name: os.hostname(), platform: process.platform } });
   await commitPush(`Make ${os.hostname()} the main install`);

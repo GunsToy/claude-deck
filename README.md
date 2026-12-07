@@ -59,6 +59,8 @@ If pulling fails, or you want a project to match GitHub exactly, tick **Overwrit
 - **Make this the main install** marks your best-set-up computer as the hub. After that, only it can push, so a half-set-up computer can't overwrite the good config.
 - MCP secrets (env vars, headers and flags named like key, token, secret or password) are never uploaded. A pull keeps each computer's own values; a server that's new to a computer gets `<set on this computer>` placeholders to fill in.
 - Hooks and MCP servers run OS-specific commands, so they only sync between installs on the same OS. Paths under your home folder are rewritten for each computer.
+- Once there is a main install, every other computer that has used sync reports its plugins, skills and MCP servers to the repo when Inarch starts (secrets stripped the same way). When the main install starts, it lists the ones it doesn't have, with which computer has them. Tick what to add, then **Push** to share them everywhere. **Don't ask again** stops it offering those ones. MCP servers are only offered from computers on the same OS.
+- **Installed…** under Addons in **Settings** lists the plugins, skills, MCP servers, marketplaces and hooks on this computer.
 
 ## Versions
 

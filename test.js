@@ -98,6 +98,28 @@ const addons = require('./addons');
   addons.importAddons(repo, { home: b, platform: 'test', backup: path.join(tmp, 'backup'), people: pb });
   assert.deepStrictEqual(addons.readJson(pb), { keep: 1 }, 'a push without people leaves this computer\'s alone');
 
+  // the main install (A) sees what another install (B) has and A lacks, and adds what it picks
+  addons.writeJson(path.join(b, '.claude', 'settings.json'), { enabledPlugins: { 'new@mk': true, 'p@m': true, 'off@m': false }, extraKnownMarketplaces: { mk: { source: { source: 'github', repo: 'o/mk' } } } });
+  fs.mkdirSync(path.join(b, '.claude', 'skills', 'extra'), { recursive: true });
+  fs.writeFileSync(path.join(b, '.claude', 'skills', 'extra', 'SKILL.md'), 'extra');
+  addons.writeJson(path.join(b, '.claude.json'), { mcpServers: { srv: server(b, 'SECRET-B'), more: server(b, 'SECRET-M') } });
+  addons.reportAddons(repo, { id: 'id-b', name: 'laptop', home: b, platform: 'test' });
+  assert.ok(!fs.readFileSync(path.join(repo, 'installs', 'id-b', 'test.json'), 'utf8').includes('SECRET-M'), 'reports carry no secrets');
+  const miss = addons.missingAddons(repo, { home: a, platform: 'test', selfId: 'id-a' });
+  assert.deepStrictEqual(miss.map(m => m.key).sort(), ['mcp:more', 'plugin:new@mk', 'skill:extra'], 'turned-off plugins and ones A has are not offered');
+  assert.deepStrictEqual(miss[0].from, ['laptop']);
+  assert.deepStrictEqual(addons.missingAddons(repo, { home: a, platform: 'other', selfId: 'id-a' }).map(m => m.kind).sort(), ['plugin', 'skill'], 'MCP servers only from the same OS');
+  assert.deepStrictEqual(addons.missingAddons(repo, { home: b, platform: 'test', selfId: 'id-b' }), [], 'an install never offers its own addons');
+  const ad = addons.adoptAddons(repo, [...miss, { kind: 'skill', name: '..', install: 'id-b' }], { home: a, platform: 'test', backup: path.join(tmp, 'backup2') });
+  assert.deepStrictEqual(ad, { added: 3, needSecrets: ['more'] }, 'path tricks are skipped');
+  const sa = addons.readJson(path.join(a, '.claude', 'settings.json'));
+  assert.strictEqual(sa.enabledPlugins['new@mk'], true);
+  assert.deepStrictEqual(sa.extraKnownMarketplaces.mk, { source: { source: 'github', repo: 'o/mk' } }, 'its marketplace comes too');
+  assert.ok(fs.existsSync(path.join(a, '.claude', 'skills', 'extra', 'SKILL.md')));
+  assert.strictEqual(addons.readJson(path.join(a, '.claude.json')).mcpServers.srv.env.API_TOKEN, 'SECRET-A', 'existing servers untouched');
+  assert.deepStrictEqual(addons.missingAddons(repo, { home: a, platform: 'test', selfId: 'id-a' }), [], 'nothing left to offer');
+  assert.deepStrictEqual(addons.installed({ home: a }).skills.sort(), ['extra', 'tool']);
+
   // a computer that never had the server gets placeholders, and a different OS gets no hooks or MCP servers
   fs.rmSync(path.join(b, '.claude.json'));
   assert.deepStrictEqual(addons.importAddons(repo, { home: b, platform: 'test', backup: path.join(tmp, 'backup') }).needSecrets, ['srv']);

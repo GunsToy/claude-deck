@@ -182,12 +182,30 @@
       <option value="mechanicus">Mechanicus</option>
     </select></label>
   <div class="setting"><span class="grow"><b>Addons</b><small>Sync plugins, skills, MCP servers and hooks between computers.</small></span>
-    <button class="ghost-btn" id="addonBtn" title="Sync plugins, skills, MCP servers and hooks between installs"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5.3M20 4v4h-4M20 12a8 8 0 0 1-14 5.3M4 20v-4h4"/></svg><span>Sync…</span></button></div>
+    <button class="ghost-btn" id="addonBtn" title="Sync plugins, skills, MCP servers and hooks between installs"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5.3M20 4v4h-4M20 12a8 8 0 0 1-14 5.3M4 20v-4h4"/></svg><span>Sync…</span></button>
+    <button class="ghost-btn" id="addonListBtn" title="Plugins, skills, MCP servers and hooks on this computer">Installed…</button></div>
   <div class="setting"><span class="grow"><b>Updates</b><small>You have version <span id="settingsVersion"></span>.</small></span>
     <button class="ghost-btn" id="updateBtn" title="Check for updates"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span>Check for updates</span></button></div>
   <div class="modal-actions"><span class="grow"></span><button class="primary-btn" id="settingsClose">Done</button></div>
 </dialog>
 
+<dialog class="modal" id="addonListDialog" aria-labelledby="addonListTitle">
+  <h2 id="addonListTitle">Installed addons</h2>
+  <p class="dim">Claude Code addons on this computer, in your main setup (~/.claude).</p>
+  <div class="gh-list" id="addonList"></div>
+  <div class="modal-actions"><span class="grow"></span><button class="primary-btn" id="addonListClose">Done</button></div>
+</dialog>
+<dialog class="modal" id="addonNewDialog" aria-labelledby="addonNewTitle">
+  <h2 id="addonNewTitle">Addons from your other computers</h2>
+  <p class="dim">Your other installs have these and this main install doesn't. Pick what to add here, then push to share them everywhere.</p>
+  <div class="gh-list" id="addonNewList"></div>
+  <div class="modal-actions">
+    <button class="ghost-btn" id="addonNewIgnore" title="Stop asking about these addons">Don't ask again</button>
+    <span class="grow"></span>
+    <button class="ghost-btn" id="addonNewLater">Not now</button>
+    <button class="primary-btn" id="addonNewAdd">Add selected</button>
+  </div>
+</dialog>
 <dialog class="modal" id="addonDialog" aria-labelledby="addonTitle">
   <h2 id="addonTitle">Sync addons</h2>
   <p class="dim">Plugins, skills, MCP servers, hooks, your global CLAUDE.md and your people (their pins, ignored repos and GitHub folders), kept in a private <code>claude-deck-sync</code> repo on your GitHub. MCP secrets stay on each computer.</p>

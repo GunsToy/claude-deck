@@ -594,6 +594,16 @@ function createWindow() {
   win.once('ready-to-show', () => win.show());
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', e => e.preventDefault());
+  // Electron has no default right-click menu; the terminal builds its own (and preventDefaults), this covers the rest
+  win.webContents.on('context-menu', (e, p) => {
+    const items = [
+      p.isEditable && { role: 'cut', enabled: p.editFlags.canCut },
+      (p.isEditable || p.selectionText) && { role: 'copy', enabled: p.editFlags.canCopy },
+      p.isEditable && { role: 'paste', enabled: p.editFlags.canPaste },
+      p.isEditable && { role: 'selectAll' },
+    ].filter(Boolean);
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
+  });
   win.loadFile(path.join(__dirname, 'index.html'));
 }
 

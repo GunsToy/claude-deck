@@ -843,19 +843,22 @@ function updateProgress(step, pct) {
   $('updateProgress').firstElementChild.style.width = `${pct ?? 0}%`;
 }
 deck.onUpdateStep((s, pct) => { updateLabel('Updating…'); updateProgress(s, pct); });
-$('updateBtn').onclick = async () => {
+// quiet (startup): only speak up when an update exists, no "up to date" or error toasts
+async function checkUpdates(quiet) {
   const btn = $('updateBtn');
+  if (btn.disabled) return;
   btn.disabled = true; updateLabel('Checking…');
   try {
     const { available, version } = await deck.updateCheck();
-    if (!available) return toast('Inarch is up to date.');
+    if (!available) return quiet || toast('Inarch is up to date.');
     const open = [...terms.values()].filter(t => !t.exited).length;
     if (!confirm(`Version ${version} is available. Update and restart Inarch?${open ? `\n\nThis closes ${open} open terminal tab${open > 1 ? 's' : ''}.` : ''}`)) return;
     await deck.updateInstall();
   } catch (err) {
-    toast(errText(err));
+    if (!quiet) toast(errText(err));
   } finally { btn.disabled = false; updateLabel('Check for updates'); updateProgress('', null); }
-};
+}
+$('updateBtn').onclick = () => checkUpdates(false);
 
 // ---------- new GitHub repos ----------
 const ghRow = (kind, key, name, detail) => `
@@ -1092,7 +1095,7 @@ document.addEventListener('keydown', e => {
   }
 });
 
-load().then(() => { show({ type: 'home' }); checkGithub().catch(() => {}).then(() => afterClose($('ghDialog'))).then(checkAddons); });
+load().then(() => { show({ type: 'home' }); checkGithub().catch(() => {}).then(() => afterClose($('ghDialog'))).then(checkAddons).then(() => afterClose($('addonNewDialog'))).then(() => checkUpdates(true)); });
 if (cachedUsage()) renderUsage(cachedUsage());
 loadUsage(); loadProfiles();
 deck.version().then(v => ($('version').textContent = $('settingsVersion').textContent = v));

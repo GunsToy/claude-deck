@@ -77,7 +77,9 @@
     "linux": {
       "target": [
         "AppImage",
-        "deb"
+        "deb",
+        "rpm",
+        "pacman"
       ],
       "category": "Development",
       "desktop": {
@@ -95,6 +97,16 @@
     ],
     "appImage": {
       "artifactName": "Inarch-${version}.${ext}"
+    },
+    "deb": {
+      "artifactName": "Inarch-${version}.${ext}"
+    },
+    "rpm": {
+      "artifactName": "Inarch-${version}.${ext}"
+    },
+    "pacman": {
+      "artifactName": "Inarch-${version}.${ext}",
+      "depends": ["gtk3", "libnotify", "nss", "libxss", "libxtst", "xdg-utils", "at-spi2-core", "util-linux-libs", "libsecret"]
     }
   }
 }

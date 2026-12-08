@@ -11,7 +11,7 @@ Projects come from four places: folders you've run Claude Code in (`~/.claude/pr
 Get the latest installer from [Releases](https://github.com/GunsToy/claude-deck/releases/latest):
 
 - **Windows:** `Inarch-Setup-<version>.exe`. It isn't code-signed, so Windows SmartScreen asks first: choose **More info → Run anyway**.
-- **Linux:** `Inarch-<version>.AppImage`. Make it executable (`chmod +x`) and run it.
+- **Linux:** `Inarch-<version>.AppImage`: make it executable (`chmod +x`) and run it. Or install a package: `sudo apt install ./Inarch-<version>.deb` (Debian, Ubuntu), `sudo dnf install ./Inarch-<version>.rpm` (Fedora) or `sudo pacman -U ./Inarch-<version>.pacman` (Arch).
 
 You'll need [Claude Code](https://claude.com/claude-code) installed to start sessions.
 
@@ -101,7 +101,7 @@ Build on the operating system you're targeting, because the terminal library inc
 
 ```
 npm run dist        # Windows: dist/Inarch-Setup-<version>.exe + portable exe
-                    # Linux:   dist/*.AppImage + dist/*.deb
+                    # Linux:   dist/*.AppImage + .deb + .rpm + .pacman (needs: apt install rpm libarchive-tools zstd ruby, gem install fpm)
 ```
 
 ## Shortcuts

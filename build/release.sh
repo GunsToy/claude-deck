@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# npm run release: builds the Linux AppImage here and the Windows installer in the Win11 VM on Proxmox,
+# npm run release: builds the Linux AppImage, .deb, .rpm and Arch .pacman here and the Windows installer in the Win11 VM on Proxmox,
 # then publishes both to the GitHub Release v<version> that the in-app Updates button installs from.
 # Needs: gh signed in, `ssh $PVE` as root on the Proxmox host, and in the VM the QEMU guest agent plus
 # portable Node and MinGit under C:\build (see README). From Windows (Git Bash) the AppImage builds in WSL's ~/deck-build.
@@ -65,12 +65,12 @@ pid=$(ssh "$PVE" "pvesh create /nodes/\$(hostname)/qemu/$VMID/agent/file-write -
 echo "Windows build running in VM $VMID; building Linux here meanwhile"
 
 if [ "$(uname -s)" = Linux ]; then
-  npm run dist -- --linux AppImage >"$work/linux.log" 2>&1 || { tail -20 "$work/linux.log"; exit 1; }
+  npm run dist -- --linux AppImage deb rpm pacman >"$work/linux.log" 2>&1 || { tail -20 "$work/linux.log"; exit 1; }
 else
   # on Windows the AppImage is built in WSL, in the ~/deck-build clone whose origin is this repo
   MSYS_NO_PATHCONV=1 wsl.exe -e bash -lc "cd ~/deck-build && git fetch -q origin main && git reset -q --hard FETCH_HEAD &&
-    npm install --no-audit --no-fund && npm run dist -- --linux AppImage &&
-    cp dist/Inarch-$ver.AppImage dist/latest-linux.yml \"\$(wslpath '$(pwd -W)')/dist/\"" >"$work/linux.log" 2>&1 ||
+    npm install --no-audit --no-fund && npm run dist -- --linux AppImage deb rpm pacman &&
+    cp dist/Inarch-$ver.AppImage dist/Inarch-$ver.deb dist/Inarch-$ver.rpm dist/Inarch-$ver.pacman dist/latest-linux.yml \"\$(wslpath '$(pwd -W)')/dist/\"" >"$work/linux.log" 2>&1 ||
     { tail -20 "$work/linux.log"; exit 1; }
 fi
 
@@ -95,7 +95,7 @@ grep -q "^version: $ver$" dist/latest-linux.yml || { echo "Linux build isn't $ve
 prev=$(git describe --tags --abbrev=0 2>/dev/null || true)
 notes=$(git log --format='- %s' ${prev:+"$prev"..}HEAD)
 gh release create "v$ver" --target "$(git rev-parse HEAD)" --title "Inarch $ver" --notes "$notes" \
-  "dist/Inarch-$ver.AppImage" dist/latest-linux.yml \
+  "dist/Inarch-$ver.AppImage" "dist/Inarch-$ver.deb" "dist/Inarch-$ver.rpm" "dist/Inarch-$ver.pacman" dist/latest-linux.yml \
   "dist/win/Inarch-Setup-$ver.exe" "dist/win/Inarch-Setup-$ver.exe.blockmap" dist/win/latest.yml
 git fetch -q --tags
 echo "Released v$ver"

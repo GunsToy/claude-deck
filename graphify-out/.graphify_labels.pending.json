@@ -1,5 +1,11 @@
 {
-  "8": "screen-mcp.js",
-  "10": "Titlebar (brand, version, session tabs, preview toggle)",
-  "11": "xterm.js + fit/web-links/search addons"
+  "0": "renderer.js",
+  "7": "esc",
+  "10": "openTerm",
+  "11": "applyLook",
+  "12": "show",
+  "13": "addItem",
+  "14": "scripts",
+  "15": "activeTerm",
+  "16": "xterm.js + fit/web-links/search addons"
 }

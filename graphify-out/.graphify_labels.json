@@ -1,1 +1,10 @@
-{"0": "Renderer UI Logic", "1": "Package Dependencies", "2": "Inarch App Overview", "3": "Main Process Repo Sync", "4": "Project and Session Discovery", "5": "Electron Builder Config", "6": "Addons Export and Import", "7": "Screen Capture MCP", "8": "GitHub Updates Dialog", "9": "Titlebar"}
+{
+  "1": "Package Dependencies",
+  "2": "Inarch App Overview",
+  "3": "Main Process Repo Sync",
+  "4": "Project and Session Discovery",
+  "5": "Electron Builder Config",
+  "6": "Addons Export and Import",
+  "8": "GitHub Updates Dialog",
+  "9": "Titlebar"
+}
